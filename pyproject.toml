@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rebindproof"
+description = "Shows whether an SSRF guard still holds when DNS changes its answer or a redirect points inward"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Hellpuff" }]
+keywords = ["ssrf", "dns-rebinding", "security-testing", "toctou"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = []
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = ["mypy==1.19.1", "pip-audit==2.10.0", "pytest==9.0.2", "ruff==0.14.10"]
+
+[project.scripts]
+rebindproof = "rebindproof.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "rebindproof.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rebindproof = ["inject/node/*.cjs", "inject/python/*.py", "drivers/*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"bench/*" = ["S"]
+"examples/*" = ["S"]
+"src/rebindproof/inject/*" = ["B", "UP", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["src/rebindproof"]
+exclude = ["src/rebindproof/inject/", "src/rebindproof/drivers/"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
