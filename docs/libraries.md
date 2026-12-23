@@ -56,3 +56,9 @@ bench/libraries/run.sh
 
 Needs network access, `uv` and `npm`, and about 150 MB in a temporary folder that it removes.
 Install scripts of the npm packages are not run.
+
+The script uses the default `.test` host name. @atproto-labs/fetch-node refuses that name, and also
+`.example` and `example.com`. Its row comes from a run with another host name and is not part of the script.
+
+After rebindproof began to record started programs, every row except @atproto-labs/fetch-node and
+datamodel-code-generator was run again, with the same results.

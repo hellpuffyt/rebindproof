@@ -29,7 +29,7 @@ node_row request-filtering-agent 3.3.2 MIT requestFilteringAgent
 node_row ssrf-req-filter 1.1.1 MIT ssrfReqFilter
 node_row guarded-fetch 0.3.0 Apache-2.0 vercelGuardedFetch
 node_row ssrf-guard 2.3.0 MIT ssrfGuard
-node_row @atproto-labs/fetch-node 0.7.0 MIT atproto
+# @atproto-labs/fetch-node is left out: it refuses the reserved names that are safe to use here.
 node_row @microsoft/antissrf 1.0.0 MIT microsoftAntiSSRF
 py_row advocate 1.0.0 Apache-2.0 advocate_get py
 py_row drawbridge 0.1.2 MIT drawbridge_get py
