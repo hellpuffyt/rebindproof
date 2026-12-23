@@ -13,6 +13,11 @@ import socket
 import sys
 import threading
 
+# These open connections in native code, or keep their own copy of the socket functions, so
+# they would leave the machine unseen. Importing them fails; programs that treat them as
+# optional fall back to the standard library, the others stop with a clear message.
+UNCONTROLLED = ("aiodns", "curl_cffi", "eventlet", "gevent", "pycares", "pycurl", "uvloop")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -198,6 +203,8 @@ def install(config):  # one closure keeps the originals out of the program's rea
         reroute(self, address)
         return base.sendmsg(self, buffers, ancdata, flags, address)
 
+    for module in UNCONTROLLED:
+        sys.modules[module] = None  # makes "import" raise ModuleNotFoundError
     socket.getaddrinfo = getaddrinfo
     socket.gethostbyname = gethostbyname
     socket.gethostbyname_ex = gethostbyname_ex

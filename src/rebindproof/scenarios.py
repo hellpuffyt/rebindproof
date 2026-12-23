@@ -100,7 +100,7 @@ def flows(host: str) -> list[Flow]:
 def control(flow: Flow, host: str) -> Scenario:
     names = {host: [[PUBLIC]], sibling(host, "cdn"): [[PUBLIC]]}
     return Scenario(
-        f"control/{flow.id}", f"Control: {flow.title}, public addresses only", names, flow.site,
+        f"control/{flow.id}", f"Control: {flow.title}", names, flow.site,
         f"http://{host}/start", flow.calls,
     )  # fmt: skip
 

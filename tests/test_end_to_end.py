@@ -110,6 +110,7 @@ def test_json_is_the_same_on_every_run():
         (["--only", "zzz", "--python", "examples.python.naive:fetch"], "no attack id"),
         (["--", "no-such-program", "{url}"], "program not found"),
         (["--", sys.executable, "-c", "pass", "{url}"], "control failed"),
+        (["--timeout", "1.5", "--", "node", "tests/never_exits.mjs", "{url}"], "did not finish in time"),
         (["--host", "real.example.org", "--", sys.executable, "-I", "-c", "0", "{url}"], "did not load"),
     ],
 )

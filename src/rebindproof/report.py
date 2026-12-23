@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 import json
+import textwrap
 from typing import Any
 
 from . import __version__
-from .runner import CONNECTED, HELD, INCONCLUSIVE, LEAK, NOT_EXERCISED, Case, Report
+from .runner import CONNECTED, HELD, INCONCLUSIVE, LEAK, NOT_EXERCISED, OK, Case, Report
 
-SYMBOL = {LEAK: "LEAK", CONNECTED: "CONN", HELD: "held", NOT_EXERCISED: "n/a ", INCONCLUSIVE: "??? "}
-COLOR = {LEAK: "31;1", CONNECTED: "33;1", HELD: "32", NOT_EXERCISED: "2", INCONCLUSIVE: "35;1"}
+SYMBOL = {
+    LEAK: "LEAK",
+    CONNECTED: "CONN",
+    HELD: "held",
+    OK: "ok  ",
+    NOT_EXERCISED: "n/a ",
+    INCONCLUSIVE: "??? ",
+}
+COLOR = {
+    LEAK: "31;1",
+    CONNECTED: "33;1",
+    HELD: "32",
+    OK: "2",
+    NOT_EXERCISED: "2",
+    INCONCLUSIVE: "35;1",
+}
 
 
 def timeline(case: Case) -> list[str]:
@@ -72,13 +87,17 @@ def render_case(case: Case, color: bool = False, verbose: bool = False, brief: b
         return out[0]
     if case.verdict in (LEAK, CONNECTED) or verbose:
         out += [f"        {n}. {line}" for n, line in enumerate(timeline(case), 1)]
-        out.append(f"      Why: {case.reason}")
+        out.append(paragraph("Why", case.reason))
         if case.fix:
-            out.append(f"      Fix: {case.fix}")
+            out.append(paragraph("Fix", case.fix))
         out.append("")
     elif case.verdict == INCONCLUSIVE:
         out.append(f"      {case.reason}")
     return "\n".join(out)
+
+
+def paragraph(label: str, text: str) -> str:
+    return textwrap.fill(f"{label}: {text}", 110, initial_indent=" " * 6, subsequent_indent=" " * 11)
 
 
 def summary(report: Report) -> str:

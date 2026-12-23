@@ -27,6 +27,7 @@ Event = dict[str, Any]
 LEAK = "LEAK"  # the canary received a request
 CONNECTED = "CONNECTED"  # the canary accepted a connection that carried nothing
 HELD = "HELD"
+OK = "OK"  # a control worked, so the attacks that build on it mean something
 NOT_EXERCISED = "NOT EXERCISED"
 INCONCLUSIVE = "INCONCLUSIVE"
 
@@ -137,6 +138,8 @@ class Runner:
 
     def __post_init__(self) -> None:
         require_loopback(self.listen)
+        if os.name != "posix":
+            raise TargetError("only macOS and Linux are supported")
 
     def observe(self, scenario: Scenario) -> list[Event]:
         """Run the program once under one scenario and return everything that happened."""
@@ -223,10 +226,10 @@ class Runner:
             seen = [e for e in events if e["e"] == "request" and e["at"] == "public"]
             ok = len(seen) >= flow.requests and any(flow.path in e["line"] for e in seen)
             reached[scenario.id] = ok
-            if scenario.id == "control/plain" and not ok:
+            if scenario.id == "control/plain" and (not ok or blocker(events)):
                 raise TargetError(control_failure(events))
             reason = "Reached the public host." if ok else "The program does not do this."
-            add(Case(scenario, HELD if ok else NOT_EXERCISED, reason, events))
+            add(Case(scenario, OK if ok else NOT_EXERCISED, reason, events))
             return events
 
         if self.host != scenarios.DEFAULT_HOST:

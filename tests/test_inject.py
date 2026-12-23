@@ -212,3 +212,13 @@ def test_existing_node_options_and_pythonpath_are_kept(tmp_path, monkeypatch):
     assert run(tmp_path, "cjs", "console.log(Error.stackTraceLimit)")[2] == "7"
     (tmp_path / "sitecustomize.py").write_text("import builtins; builtins.mine = 1")
     assert run(tmp_path, "python", "print(mine)")[2] == "1"
+
+
+def test_modules_that_would_connect_unseen_cannot_be_imported(tmp_path):
+    code = """
+import importlib
+for name in ("uvloop", "pycurl", "gevent"):
+    try: importlib.import_module(name)
+    except ImportError as e: print(e)"""
+    _, events, _ = run(tmp_path, "python", code)
+    assert events[-1]["output"].count("halted; None in sys.modules") == 3
