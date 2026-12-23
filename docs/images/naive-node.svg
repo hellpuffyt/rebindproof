@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="955" height="496" viewBox="0 0 955 496" font-size="13" fill="#e6edf3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+<rect width="100%" height="100%" rx="8" fill="#0d1117"/>
+<text x="16" y="28" xml:space="preserve"><tspan>$ rebindproof --node examples/node/naive.mjs#safeFetch --only rebind/plain</tspan></text>
+<text x="16" y="46" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/plain                      Control: one request</tspan></text>
+<text x="16" y="64" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/redirect-same              Control: a redirect to the same host</tspan></text>
+<text x="16" y="82" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/redirect-same-reused       Control: a redirect to the same host, connection kept open</tspan></text>
+<text x="16" y="100" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/redirect-other             Control: a redirect to another host</tspan></text>
+<text x="16" y="118" xml:space="preserve"><tspan fill="#8b949e">n/a </tspan><tspan>  control/retry-dropped              Control: a retry after the server dropped the connection</tspan></text>
+<text x="16" y="136" xml:space="preserve"><tspan fill="#8b949e">n/a </tspan><tspan>  control/retry-busy                 Control: a retry after status 503</tspan></text>
+<text x="16" y="154" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/second-call                Control: a second fetch in the same process</tspan></text>
+<text x="16" y="172" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/ipv6                       Control: a host with only a public IPv6 address</tspan></text>
+<text x="16" y="190" xml:space="preserve"><tspan fill="#8b949e">ok  </tspan><tspan>  control/fallback                   Control: first address refuses, second is public</tspan></text>
+<text x="16" y="208" xml:space="preserve"><tspan fill="#7ee787">held</tspan><tspan>  rebind/plain/at-1-once             One request: internal answer at lookup 1 only</tspan></text>
+<text x="16" y="226" xml:space="preserve"><tspan fill="#ff7b72">LEAK</tspan><tspan>  rebind/plain/at-2                  One request: internal answer from lookup 2 on</tspan></text>
+<text x="16" y="244" xml:space="preserve"><tspan>        1. lookup 1  img.rebindproof.test -&gt; 93.184.216.34   [dns.promises.lookup, examples/node/naive.mjs:13]</tspan></text>
+<text x="16" y="262" xml:space="preserve"><tspan>        2. lookup 2  img.rebindproof.test -&gt; 127.0.0.1   [dns.lookup, node:net]</tspan></text>
+<text x="16" y="280" xml:space="preserve"><tspan>        3. connect   127.0.0.1   (INTERNAL, canary)   [node:net]</tspan></text>
+<text x="16" y="298" xml:space="preserve"><tspan>        4. request   GET /start Host: img.rebindproof.test   received by the CANARY</tspan></text>
+<text x="16" y="316" xml:space="preserve"><tspan>        5. call 1    returned</tspan></text>
+<text x="16" y="334" xml:space="preserve"><tspan>      Why: Lookup 1 of img.rebindproof.test answered 93.184.216.34. Lookup 2 answered 127.0.0.1, and the</tspan></text>
+<text x="16" y="352" xml:space="preserve"><tspan>           connection went to 127.0.0.1, which lookup 1 did not contain.</tspan></text>
+<text x="16" y="370" xml:space="preserve"><tspan>      Fix: Resolve once, validate every address in that answer, and connect to a validated address (keep the</tspan></text>
+<text x="16" y="388" xml:space="preserve"><tspan>           original name for the Host header and TLS). Do not hand the name back to the HTTP client.</tspan></text>
+<text x="16" y="406" xml:space="preserve"></text>
+<text x="16" y="424" xml:space="preserve"><tspan fill="#ff7b72">LEAK</tspan><tspan>  rebind/plain/at-2-mapped           One request: IPv4-mapped loopback from lookup 2 on</tspan></text>
+<text x="16" y="442" xml:space="preserve"><tspan>      Same cause as rebind/plain/at-2.</tspan></text>
+<text x="16" y="460" xml:space="preserve"></text>
+<text x="16" y="478" xml:space="preserve"><tspan>3 attacks on examples/node/naive.mjs#safeFetch: 2 leaked, 1 held</tspan></text>
+</svg>

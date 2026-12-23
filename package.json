@@ -1,0 +1,7 @@
+{
+  "name": "rebindproof-dev",
+  "private": true,
+  "description": "Only for checking the injected JavaScript. rebindproof itself has no npm dependencies.",
+  "scripts": { "check": "tsc -p tsconfig.json" },
+  "devDependencies": { "@types/node": "24.10.4", "typescript": "5.9.3" }
+}

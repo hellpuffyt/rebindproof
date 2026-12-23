@@ -1,0 +1,30 @@
+name: Bug or wrong verdict
+description: A false alarm, a missed leak, a crash or a confusing report
+body:
+  - type: markdown
+    attributes:
+      value: >
+        If the report shows a weakness in a published library, do not open an issue here.
+        Report it privately to the maintainers of that library.
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The full command, and the output with -v for the scenario in question
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: guard
+    attributes:
+      label: The smallest fetching code that shows it
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: rebindproof, Python or Node, operating system
+    validations:
+      required: true

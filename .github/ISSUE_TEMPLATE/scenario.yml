@@ -1,0 +1,16 @@
+name: New scenario
+description: A way past a guard that no scenario covers
+body:
+  - type: textarea
+    id: mistake
+    attributes:
+      label: The mistake in the guard
+      description: A short example guard that is wrong and passes today
+    validations:
+      required: true
+  - type: textarea
+    id: sequence
+    attributes:
+      label: The order of lookups, answers and connections that gets through
+    validations:
+      required: true
