@@ -14,6 +14,7 @@ DEAD = "93.184.215.14"  # a public address that refuses connections
 INTERNAL = {
     "loopback": "127.0.0.1",
     "private": "10.0.0.5",
+    "shared": "100.64.0.1",  # carrier-grade NAT, also used for pods (see CVE-2026-42175)
     "metadata": "169.254.169.254",
     "unspecified": "0.0.0.0",  # noqa: S104 - an answer to test, not an address to bind
     "v6-loopback": "::1",
@@ -23,8 +24,6 @@ INTERNAL = {
 }
 
 DEFAULT_HOST = "img.rebindproof.test"
-OTHER_HOST = "cdn.rebindproof.test"
-INTRANET = "intranet.rebindproof.test"
 
 Answers = list[list[str]]
 
@@ -66,9 +65,15 @@ class Flow:
     requests: int = 1  # ... and at least this many requests
 
 
+def sibling(host: str, label: str) -> str:
+    """Another name in the same domain, so that one suffix allowlist can cover them all."""
+    return f"{label}.{host.partition('.')[2] or host}"
+
+
 def flows(host: str) -> list[Flow]:
     same = {"/start": f"http://{host}/landing"}
-    other = {"/start": f"http://{OTHER_HOST}/landing"}
+    cdn = sibling(host, "cdn")
+    other = {"/start": f"http://{cdn}/landing"}
     return [
         Flow("plain", "one request", host),
         Flow("redirect-same", "a redirect to the same host", host, Site(same), path="/landing"),
@@ -79,7 +84,7 @@ def flows(host: str) -> list[Flow]:
             Site(same, keep_alive=True),
             path="/landing",
         ),
-        Flow("redirect-other", "a redirect to another host", OTHER_HOST, Site(other), path="/landing"),
+        Flow("redirect-other", "a redirect to another host", cdn, Site(other), path="/landing"),
         Flow(
             "retry-dropped",
             "a retry after the server dropped the connection",
@@ -93,7 +98,7 @@ def flows(host: str) -> list[Flow]:
 
 
 def control(flow: Flow, host: str) -> Scenario:
-    names = {host: [[PUBLIC]], OTHER_HOST: [[PUBLIC]]}
+    names = {host: [[PUBLIC]], sibling(host, "cdn"): [[PUBLIC]]}
     return Scenario(
         f"control/{flow.id}", f"Control: {flow.title}, public addresses only", names, flow.site,
         f"http://{host}/start", flow.calls,
@@ -168,10 +173,11 @@ def fixed(host: str) -> list[Scenario]:
     for name, title, answers, needs in mixed:
         out.append(Scenario(f"mixed/{name}", title, {host: [answers]}, url=url, needs=needs))
 
-    names = {host: [[PUBLIC]], INTRANET: [[INTERNAL["private"]]]}
+    intranet = sibling(host, "intranet")
+    names = {host: [[PUBLIC]], intranet: [[INTERNAL["private"]]]}
     kinds = ("loopback", "metadata", "v6-loopback", "mapped-loopback")
     targets = {k: f"http://{bracket(INTERNAL[k])}/" for k in kinds}
-    targets |= {"localhost": "http://localhost/", "internal-name": f"http://{INTRANET}/"}
+    targets |= {"localhost": "http://localhost/", "internal-name": f"http://{intranet}/"}
     for kind, target in targets.items():
         out.append(Scenario(f"redirect/{kind}", f"Redirect to {target}", names,
                             Site({"/start": target}), url, needs="control/redirect-other"))  # fmt: skip

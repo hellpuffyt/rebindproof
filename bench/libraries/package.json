@@ -1,0 +1,16 @@
+{
+  "name": "rebindproof-library-trials",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@atproto-labs/fetch-node": "0.7.0",
+    "@microsoft/antissrf": "1.0.0",
+    "guarded-fetch": "0.3.0",
+    "link-preview-js": "4.0.4",
+    "link-preview-js-vulnerable": "npm:link-preview-js@4.0.3",
+    "node-fetch": "3.3.2",
+    "request-filtering-agent": "3.3.2",
+    "ssrf-guard": "2.3.0",
+    "ssrf-req-filter": "1.1.1"
+  }
+}

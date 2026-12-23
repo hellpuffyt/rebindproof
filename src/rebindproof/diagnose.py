@@ -69,18 +69,18 @@ def explain(events: list[Event]) -> tuple[str, str, str]:
     used = events[source]
     others = [e for e in events[:at] if e["e"] == "lookup" and e["name"] == used["name"]]
     public = [e for e in others if e["answers"] and all(map(is_public, e["answers"]))]
-    if public:
+    if any(map(is_public, used["answers"])):
+        cause = "mixed-answer"
+        text = (
+            f"{used['name']} answered {', '.join(used['answers'])} together. The answer was "
+            f"accepted and the connection{hop} went to {address}."
+        )
+    elif public:
         cause = "answer-changed"
         text = (
             f"Lookup {public[0]['n']} of {used['name']} answered {', '.join(public[0]['answers'])}. "
             f"Lookup {used['n']} answered {', '.join(used['answers'])}, and the connection{hop} "
             f"went to {address}, which lookup {public[0]['n']} did not contain."
-        )
-    elif any(map(is_public, used["answers"])):
-        cause = "mixed-answer"
-        text = (
-            f"{used['name']} answered {', '.join(used['answers'])} together. The answer was "
-            f"accepted and the connection{hop} went to {address}."
         )
     else:
         cause = "redirect-unchecked" if redirected else "internal-accepted"

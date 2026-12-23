@@ -229,6 +229,13 @@ class Runner:
             add(Case(scenario, HELD if ok else NOT_EXERCISED, reason, events))
             return events
 
+        if self.host != scenarios.DEFAULT_HOST:
+            # The chosen name may exist. Use it only after a name that cannot exist has shown
+            # that the program is under control, so no real host gets a request.
+            probe = scenarios.control(scenarios.flows(scenarios.DEFAULT_HOST)[0], scenarios.DEFAULT_HOST)
+            problem = blocker(self.observe(probe))
+            if problem:
+                raise TargetError(problem)
         plan: list[Scenario] = []
         for flow in scenarios.flows(self.host):
             if flow.calls > 1 and not self.target.can_repeat:
