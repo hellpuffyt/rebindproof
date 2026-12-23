@@ -37,7 +37,7 @@ Published examples: [link-preview-js](https://github.com/advisories/GHSA-cpjf-66
 - **Changes the answer at every possible place.** A control run counts the lookups your code
   makes. Each later run changes the answer at a different one of them.
 - **Explains a failure with a timeline**: which lookup answered what, from which line of code,
-  and which address was connected to. Then it names the cause and the fix.
+  and which address was connected to. It shows what was observed and does not label a lookup as "the check". Then it names the cause and the fix.
 - **Covers** redirects to internal names and addresses, several addresses in one answer, IPv6 and
   IPv4-mapped IPv6, retries, kept-alive connections and repeated calls.
 - **Does not pass by accident.** If your code never reached the public stand-in, or the tool could
@@ -200,7 +200,7 @@ pip install -e '.[dev]'
 pytest
 ```
 
-87 tests: the model, the injected code in real Python and Node processes, and whole guards through
+88 tests: the model, the injected code in real Python and Node processes, and whole guards through
 the command line. One of them repeats a full run inside the macOS sandbox with all non-loopback
 traffic forbidden and expects the same output. See [CONTRIBUTING.md](CONTRIBUTING.md) for lint
 and type checks, and the [journal](docs/ENGINEERING_JOURNAL.md) for the versions that were run.
@@ -246,6 +246,8 @@ metadata service. What this control covers and where it ends is in [SECURITY.md]
 - **Address spellings** such as `0x7f.1` in the entry URL are not tried. Use ssrf-battery for that.
 - **NAT64 and 6to4 addresses** are not tried, because where they lead depends on the network.
 - **Redirects by HTML or JavaScript** are not followed by the tool's stand-in pages.
+- **The changed answer is IPv4.** In the `rebind` scenarios a lookup that asks only for AAAA records gets no
+  address at the changed position. A guard whose connection step asks only for AAAA is not caught there.
 - **`held` is not proof of safety.** It means these scenarios did not get through.
 - Windows is not supported.
 

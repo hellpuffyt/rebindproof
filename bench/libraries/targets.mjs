@@ -1,4 +1,4 @@
-// Each library used the way its own documentation shows.
+// Each library through its documented interface. HTTP and redirects are switched on where needed.
 import dns from 'node:dns';
 import { AntiSSRFPolicy, PolicyConfigOptions } from '@microsoft/antissrf';
 import { safeFetchWrap } from '@atproto-labs/fetch-node';

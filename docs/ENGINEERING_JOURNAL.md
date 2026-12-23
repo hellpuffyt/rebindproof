@@ -11,8 +11,8 @@ The search was repeated on the day the work started (GitHub repositories, npm, P
 - **ssrf-lab** is the closest. It tests Node fetchers with two loopback servers and a hit counter, and
   has one rebinding probe. That probe swaps an injected lookup function, so it reports "not
   applicable" for a client without such a hook, and plain `fetch` is one of those. It has no Python
-  support and no record of lookups and connections. Its source tree was read to confirm this, not
-  only its README. Its own findings and its body and time limit probes go beyond this project.
+  support and no record of lookups and connections. The source of that probe was read to confirm
+  this (`probes.ts`, `flipLookup.ts`), and its check for custom fetchers reports rebinding as out of scope. Its own findings and its body and time limit probes go beyond this project.
 - Several protective libraries have scripted resolver tests for their own code.
 
 Result: continue, with a narrow claim. New here are the sweep over every lookup position, the
@@ -70,6 +70,8 @@ total, one per target.
   every scenario. It now stops at the first control.
 - **Native modules.** With `uvloop`, lookups would go through Python and connections would not. The
   import now fails during a run, so optional users fall back and others stop with a message.
+- **An address that cannot be used.** `--listen 127.0.0.2` is loopback, but macOS does not have it by
+  default. The tool crashed with exit code 1, which means "leak". It now ends with exit code 2.
 - **A chosen host name can be real.** With `--host`, a program that ignores the injected code would
   have sent a request to that host. A first run now uses a `.test` name, which cannot exist.
 
@@ -107,6 +109,10 @@ valid certificate for the attacker's name.
 
 Most of these runs were made while messages, examples and documents were still changing, not on the
 release commit. CI repeats a part of the matrix on every commit.
+
+The first run with Node 22 had one failure, in the test that compares two runs, one of them inside the
+macOS sandbox. The source files were being edited during that run, which probably explains it. It was not
+reproduced: the second full run passed, and so did three repetitions of that test.
 
 | System | Python | Node | Result |
 |---|---|---|---|

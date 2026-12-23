@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         runner = Runner(pick_target(args), args.host.lower(), args.listen, args.timeout)
         report = runner.run(args.only, show)
-    except (TargetError, ValueError) as error:
+    except (TargetError, ValueError, OSError) as error:  # exit code 1 is reserved for leaks
         print(f"rebindproof: {error}", file=sys.stderr)
         return 2
     report.strict = args.strict

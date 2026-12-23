@@ -1,4 +1,4 @@
-"""Each library used the way its own documentation shows."""
+"""Each library through its documented interface, with redirects switched on where needed."""
 
 
 def advocate_get(url):

@@ -37,6 +37,9 @@ This takes about three minutes. `--write` updates [results.json](../bench/result
 | `blindThirdCall` | The mistake starts at the third call. The tool makes two |
 | `blind_nat64` | It accepts `64:ff9b::/96`. Whether that leads inward depends on the network, so it is not a scenario |
 
+Known, and not represented by a guard: a connection step that asks only for AAAA records. The `rebind`
+scenarios change to an IPv4 address, so that lookup gets no answer and the run counts as held.
+
 ## How far this goes
 
 The guards were written by the author of the tool, and most mistakes were chosen because a scenario

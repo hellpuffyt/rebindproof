@@ -11,6 +11,7 @@ import pytest
 
 import rebindproof
 from rebindproof import Runner, Target
+from rebindproof.cli import main
 
 ROOT = Path(__file__).parent.parent
 PY = (ROOT / "bench/guards/python_guards.py").read_text()
@@ -118,6 +119,15 @@ def test_exit_2_when_nothing_can_be_concluded(args, message):
     code, _, err = cli(*args)
     assert code == 2
     assert message in err
+
+
+def test_a_system_error_is_not_reported_as_a_leak(monkeypatch, capsys):
+    def fail(*args):
+        raise OSError("Can't assign requested address")
+
+    monkeypatch.setattr(Runner, "run", fail)
+    assert main(["--python", "examples.python.naive:fetch"]) == 2
+    assert "assign requested address" in capsys.readouterr().err
 
 
 def test_command_target_and_custom_host():

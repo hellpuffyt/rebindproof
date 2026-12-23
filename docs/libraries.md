@@ -1,7 +1,9 @@
 # Trials on published packages
 
-Run on 23 December 2026 with Python 3.12 and Node 24 on macOS, with each package used as its
-documentation shows. The calls are in
+Run on 23 December 2026 with Python 3.12 and Node 24 on macOS, with each package called
+through its documented interface. Because the tool uses plain HTTP and redirects, some defaults were
+changed: HTTP and followed redirects were allowed for @atproto-labs/fetch-node, HTTP for
+@microsoft/antissrf, and redirects for requests-hardened and safehttpx. The calls are in
 [bench/libraries/targets.mjs](../bench/libraries/targets.mjs) and
 [library_targets.py](../bench/libraries/library_targets.py).
 
