@@ -1,0 +1,123 @@
+# Engineering journal
+
+Decisions, rejected approaches, bugs and evidence for version 0.1.0, December 2026.
+
+## 1. Is there room for this tool?
+
+The search was repeated on the day the work started (GitHub repositories, npm, PyPI, web).
+
+- **ssrf-battery** covers address spellings. Its README describes rebinding as a documented recipe
+  that is deliberately not built.
+- **ssrf-lab** is the closest. It tests Node fetchers with two loopback servers and a hit counter, and
+  has one rebinding probe. That probe swaps an injected lookup function, so it reports "not
+  applicable" for a client without such a hook, and plain `fetch` is one of those. It has no Python
+  support and no record of lookups and connections. Its source tree was read to confirm this, not
+  only its README. Its own findings and its body and time limit probes go beyond this project.
+- Several protective libraries have scripted resolver tests for their own code.
+
+Result: continue, with a narrow claim. New here are the sweep over every lookup position, the
+timeline that links lookups to connections, and support for unchanged Python and Node code. GitHub's
+repository search did not return ssrf-lab for any of fourteen general queries; a web search did. "No tool
+found" would have been wrong, so the comparison names its date.
+
+## 2. Where to take control
+
+| Option | Decision |
+|---|---|
+| Ask users to inject a resolver | Rejected. It changes the code under test, and the gap often is in the part that ignores the injected resolver |
+| A real DNS server on loopback | Rejected for now. It needs the system resolver to be pointed at it, which takes administrator rights on macOS, and it cannot redirect connections to "public" addresses |
+| Replace lookup functions only | Not enough. A correct guard connects to the public address it checked, so that connection has to arrive somewhere, or a correct guard cannot be shown to work |
+| Replace lookups and the last step of connecting | Chosen |
+
+Working at the last step has a useful effect: the program can use port 80, because the port is mapped
+together with the address. While repeating results by hand without the tool, on random ports, two
+libraries refused to run because they allow only standard ports.
+
+In Node the last step is `TCP.prototype.connect` of the internal `tcp_wrap` binding, reached through
+`process.binding`. That is an old interface, but every route passes it: `net`, `http`, both kinds of
+`fetch`, custom lookup hooks and parallel address attempts. If it disappears, the injected code
+stops the program with exit code 97 instead of running it without control.
+
+## 3. Why the answer changes at every position
+
+The first version changed the answer at the second lookup. A guard that asks for A and AAAA
+separately makes two lookups before it connects, so the internal answer arrives during the check, the
+guard refuses it, and the real gap at the third lookup stays hidden. Counting lookups in a control
+run and then trying each position solved this.
+
+The first sweep began at lookup 2. That missed code which resolves, then validates the name with a
+second lookup, then connects to the first result. "Internal at lookup 1 only" was added, together with
+the guard `wrong_checks_second_lookup`. With a single request it leaks only in that new scenario.
+
+## 4. Ordering events without clocks
+
+Comparing clocks of two processes was avoided. Both sides append to one file and write before they
+act. This also made the file usable as the lookup counter, so that a check in one process and a fetch
+in a child process continue the same sequence.
+
+Evidence: 12 repetitions of three targets, run three at a time, gave three distinct checksums in
+total, one per target.
+
+## 5. Bugs found on the way
+
+- **Wrong explanation.** A guard that looked only at A records, followed by a client that preferred
+  AAAA, was reported as "answer changed". The answer had not changed; half of it had not been looked
+  at. A test that named the expected cause for each wrong guard found it. The mixed case is now
+  decided first.
+- **Controls labelled "held".** On a screenshot this looked like seven attacks that had been stopped.
+  Controls now say `ok`.
+- **A program that never exits** passed the first control and then spent the full time limit on
+  every scenario. It now stops at the first control.
+- **Native modules.** With `uvloop`, lookups would go through Python and connections would not. The
+  import now fails during a run, so optional users fall back and others stop with a message.
+- **A chosen host name can be real.** With `--host`, a program that ignores the injected code would
+  have sent a request to that host. A first run now uses a `.test` name, which cannot exist.
+
+## 6. Is anything sent out?
+
+- Tests in both languages try TCP and UDP to unrelated addresses, other ports of the stand-in address
+  and IPv6, and expect a refusal.
+- A full run inside the macOS sandbox, with all non-loopback traffic denied, gives byte-identical
+  output. If the public stand-in were really contacted, the controls would fail there.
+- The full suite passed in an Alpine Linux container after its network had been disconnected.
+
+What remains open is in [SECURITY.md](../SECURITY.md).
+
+## 7. Compiled programs
+
+A small library loaded with `DYLD_INSERT_LIBRARIES` replaced `getaddrinfo` and `connect`:
+
+| Program on macOS (arm64) | Result |
+|---|---|
+| Go 1.27 binary, with and without cgo | Both calls were seen and redirected |
+| curl from Homebrew | Both calls were seen and redirected |
+| `/usr/bin/curl` | Not affected: the system removes the variable for protected binaries |
+
+It works for locally built programs. It was left out all the same: it needs a compiled library for
+each platform, on Linux a Go binary normally does not use the C library, and nothing beyond one request
+was tried. The tool therefore does not claim it.
+
+## 8. HTTPS
+
+Left out of this version. It needs a certificate authority made for each run, and trust settings for
+each client. The risk is also smaller: after rebinding, an internal service would have to present a
+valid certificate for the attacker's name.
+
+## 9. Versions that were run
+
+Most of these runs were made while messages, examples and documents were still changing, not on the
+release commit. CI repeats a part of the matrix on every commit.
+
+| System | Python | Node | Result |
+|---|---|---|---|
+| macOS 27, arm64 | 3.12 | 24 | 87 passed |
+| macOS 27, arm64 | 3.10, 3.13, 3.14, 3.15 | 24 | 87 passed each |
+| macOS 27, arm64 | 3.12 | 22, 26 | 87 passed each |
+| Alpine 3.20, no network | 3.12 | 20 | 86 passed, 1 skipped (macOS sandbox) |
+
+## 10. Benchmark
+
+The simpler methods find 2 and 5 of 18 wrong guards, the sweep 15. The three misses were put in on
+purpose. That they are real mistakes was checked: with a third call, with the age limit set to zero, and
+by looking at the connection attempt to the NAT64 address. Limits of this comparison are in
+[benchmark.md](benchmark.md).
