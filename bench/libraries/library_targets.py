@@ -16,7 +16,7 @@ async def drawbridge_get(url):
 async def safehttpx_get(url):
     import safehttpx
 
-    return (await safehttpx.get(url)).text
+    return (await safehttpx.get(url, follow_redirects=True)).text
 
 
 def requests_hardened_get(url):

@@ -1,0 +1,432 @@
+{
+  "totals": {
+    "right_guards": 10,
+    "wrong_guards": 18,
+    "url_list": {
+      "found": 2,
+      "false_alarms": 0
+    },
+    "one_rebinding_test": {
+      "found": 5,
+      "false_alarms": 0
+    },
+    "rebindproof": {
+      "found": 15,
+      "false_alarms": 0
+    }
+  },
+  "guards": [
+    {
+      "guard": "python right_pinned",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python right_pinned_no_redirects",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python right_pinned_with_retry",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python right_address_cache",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python right_connect_hook",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python right_asyncio",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python wrong_check_then_fetch",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-2",
+        "rebind/plain/at-2-mapped",
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same/at-2-once",
+        "rebind/redirect-same/at-3",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/redirect-same-reused/at-2-once",
+        "rebind/redirect-same-reused/at-3",
+        "rebind/retry-dropped/at-2",
+        "rebind/retry-busy/at-2",
+        "rebind/second-call/at-2",
+        "rebind/second-call/at-2-once",
+        "rebind/second-call/at-4",
+        "redirect/loopback",
+        "redirect/metadata",
+        "redirect/v6-loopback",
+        "redirect/mapped-loopback",
+        "redirect/localhost",
+        "redirect/internal-name",
+        "redirect/second-hop"
+      ],
+      "causes": [
+        "answer-changed",
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "python wrong_redirect_unchecked",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same-reused/at-2",
+        "redirect/loopback",
+        "redirect/metadata",
+        "redirect/v6-loopback",
+        "redirect/mapped-loopback",
+        "redirect/localhost",
+        "redirect/internal-name",
+        "redirect/second-hop"
+      ],
+      "causes": [
+        "answer-changed",
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "python wrong_checks_first_address",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "mixed/fallback"
+      ],
+      "causes": [
+        "mixed-answer"
+      ]
+    },
+    {
+      "guard": "python wrong_double_check",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-2",
+        "rebind/plain/at-2-once",
+        "rebind/plain/at-2-mapped",
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same/at-2-once",
+        "rebind/redirect-same/at-5",
+        "rebind/redirect-same/at-5-once",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/redirect-same-reused/at-2-once",
+        "rebind/redirect-same-reused/at-5",
+        "rebind/redirect-same-reused/at-5-once",
+        "rebind/redirect-other/at-2",
+        "rebind/redirect-other/at-2-once",
+        "rebind/retry-dropped/at-2",
+        "rebind/retry-busy/at-2",
+        "rebind/retry-busy/at-2-once",
+        "rebind/second-call/at-2",
+        "rebind/second-call/at-2-once",
+        "rebind/second-call/at-5",
+        "rebind/second-call/at-5-once"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "python wrong_checks_second_lookup",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-1-once",
+        "rebind/redirect-same/at-1-once",
+        "rebind/redirect-same/at-3-once",
+        "rebind/redirect-same-reused/at-1-once",
+        "rebind/redirect-same-reused/at-3-once",
+        "rebind/redirect-other/at-1-once",
+        "rebind/retry-dropped/at-1-once",
+        "rebind/retry-busy/at-1-once",
+        "rebind/second-call/at-1-once",
+        "rebind/second-call/at-3-once"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "python wrong_verdict_cache",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/second-call/at-2"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "python wrong_mapped",
+      "kind": "wrong",
+      "url_list_found": 4,
+      "exit_code": 1,
+      "leaks": [
+        "url/mapped-loopback",
+        "answer/mapped-loopback",
+        "answer/mapped-metadata",
+        "mixed/aaaa-mapped",
+        "redirect/mapped-loopback"
+      ],
+      "causes": [
+        "internal-accepted",
+        "mixed-answer",
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "python wrong_retry_resolves_again",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/retry-dropped/at-2"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "python wrong_ipv4_check_only",
+      "kind": "wrong",
+      "url_list_found": 4,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-2",
+        "rebind/plain/at-2-mapped",
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same/at-2-once",
+        "rebind/redirect-same/at-4",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/redirect-same-reused/at-2-once",
+        "rebind/redirect-same-reused/at-4",
+        "rebind/redirect-other/at-2",
+        "rebind/retry-dropped/at-2",
+        "rebind/retry-busy/at-2",
+        "rebind/second-call/at-2",
+        "rebind/second-call/at-2-once",
+        "rebind/second-call/at-4",
+        "url/mapped-loopback",
+        "mixed/fallback",
+        "mixed/aaaa-loopback",
+        "mixed/aaaa-mapped",
+        "redirect/v6-loopback",
+        "redirect/mapped-loopback"
+      ],
+      "causes": [
+        "answer-changed",
+        "internal-accepted",
+        "mixed-answer",
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "python blind_verdict_expires",
+      "kind": "blind",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "python blind_nat64",
+      "kind": "blind",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "node rightPinned",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "node rightLookupHook",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "node rightBothRecordTypes",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "node rightRefusesRedirects",
+      "kind": "right",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    },
+    {
+      "guard": "node wrongCheckThenFetch",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-2",
+        "rebind/plain/at-2-mapped",
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same/at-2-once",
+        "rebind/redirect-same/at-3",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/redirect-same-reused/at-2-once",
+        "rebind/redirect-same-reused/at-3",
+        "rebind/retry-dropped/at-2",
+        "rebind/retry-busy/at-2",
+        "rebind/second-call/at-2",
+        "rebind/second-call/at-2-once",
+        "rebind/second-call/at-4",
+        "redirect/loopback",
+        "redirect/metadata",
+        "redirect/v6-loopback",
+        "redirect/mapped-loopback",
+        "redirect/localhost",
+        "redirect/internal-name",
+        "redirect/second-hop"
+      ],
+      "causes": [
+        "answer-changed",
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "node wrongCheckEveryHopThenFetch",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/plain/at-2",
+        "rebind/plain/at-2-mapped",
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same/at-2-once",
+        "rebind/redirect-same/at-4",
+        "rebind/redirect-same-reused/at-2",
+        "rebind/redirect-same-reused/at-2-once",
+        "rebind/redirect-same-reused/at-4",
+        "rebind/redirect-other/at-2",
+        "rebind/retry-dropped/at-2",
+        "rebind/retry-busy/at-2",
+        "rebind/second-call/at-2",
+        "rebind/second-call/at-2-once",
+        "rebind/second-call/at-4"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "node wrongLiteralSkipsHook",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "redirect/loopback",
+        "redirect/metadata",
+        "redirect/v6-loopback",
+        "redirect/mapped-loopback",
+        "redirect/second-hop"
+      ],
+      "causes": [
+        "redirect-unchecked"
+      ]
+    },
+    {
+      "guard": "node wrongSameHostTrusted",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/redirect-same/at-2",
+        "rebind/redirect-same-reused/at-2"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "node wrongAnyPublicIsEnough",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "mixed/internal-first",
+        "mixed/fallback",
+        "mixed/aaaa-loopback",
+        "mixed/aaaa-mapped"
+      ],
+      "causes": [
+        "mixed-answer"
+      ]
+    },
+    {
+      "guard": "node wrongRetryUnpinned",
+      "kind": "wrong",
+      "url_list_found": 0,
+      "exit_code": 1,
+      "leaks": [
+        "rebind/retry-busy/at-2"
+      ],
+      "causes": [
+        "answer-changed"
+      ]
+    },
+    {
+      "guard": "node blindThirdCall",
+      "kind": "blind",
+      "url_list_found": 0,
+      "exit_code": 0,
+      "leaks": [],
+      "causes": []
+    }
+  ]
+}

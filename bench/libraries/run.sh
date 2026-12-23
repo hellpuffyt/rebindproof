@@ -34,7 +34,7 @@ node_row @microsoft/antissrf 1.0.0 MIT microsoftAntiSSRF
 py_row advocate 1.0.0 Apache-2.0 advocate_get py
 py_row drawbridge 0.1.2 MIT drawbridge_get py
 py_row requests-hardened 1.3.0 BSD-3-Clause requests_hardened_get py
-py_row safehttpx 0.2.3 MIT safehttpx_get py
+py_row "safehttpx (follow_redirects=True)" 0.2.3 MIT safehttpx_get py
 node_row "link-preview-js (GHSA-cpjf-6666-r8fx)" 4.0.3 MIT linkPreviewVulnerable
 node_row "link-preview-js, fixed" 4.0.4 MIT linkPreviewFixed
 py_row "datamodel-code-generator (GHSA-vx7x-vcc2-c44g)" 0.62.0 MIT datamodel_get_body dm-0.62.0

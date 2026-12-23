@@ -64,6 +64,10 @@ def main():
         "right_guards": len(good), "wrong_guards": len(bad),
         "url_list": {"found": sum(r["url_list_found"] > 0 for r in bad),
                      "false_alarms": sum(r["url_list_found"] > 0 for r in good)},
+        "one_rebinding_test": {
+            "found": sum("rebind/plain/at-2" in r["leaks"] for r in bad),
+            "false_alarms": sum("rebind/plain/at-2" in r["leaks"] for r in good),
+        },
         "rebindproof": {"found": sum(r["exit_code"] == 1 for r in bad),
                         "false_alarms": sum(r["exit_code"] != 0 for r in good)},
     }  # fmt: skip
