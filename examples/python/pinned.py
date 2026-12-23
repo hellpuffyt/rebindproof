@@ -15,7 +15,8 @@ def public_address(host):
     for address in addresses:
         ip = ipaddress.ip_address(address)
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global or ip.is_multicast:
+        nat64 = ip.version == 6 and ip in ipaddress.ip_network("64:ff9b::/96")  # holds an IPv4 address
+        if nat64 or not ip.is_global or ip.is_multicast:
             raise ValueError(f"blocked: {host} is {address}")
     return addresses[0]
 
@@ -27,7 +28,8 @@ def fetch(url, max_hops=5):
             raise ValueError("blocked: only http URLs")
         connection = http.client.HTTPConnection(public_address(parts.hostname), parts.port or 80, timeout=5)
         try:
-            connection.request("GET", parts.path or "/", headers={"Host": parts.netloc})
+            path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+            connection.request("GET", path, headers={"Host": parts.netloc})
             response = connection.getresponse()
             location = response.getheader("Location")
             if response.status not in (301, 302, 303, 307, 308) or not location:

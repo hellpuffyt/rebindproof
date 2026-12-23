@@ -6,7 +6,7 @@ Use GitHub's private vulnerability reporting: the **Security** tab of this repos
 **Report a vulnerability**. Please do not open a public issue for it. Only the latest version
 gets fixes.
 
-What counts: any way in which running rebindproof sends traffic off the machine, opens a
+What counts: any way, other than the limits below, in which running rebindproof sends traffic off the machine, opens a
 listener that other machines can reach, or runs something other than the program it was
 pointed at.
 
@@ -21,24 +21,45 @@ It tests code that you run on your own machine.
 
 - Name lookups are answered from a script inside the process under test. There is no DNS server.
 - "Internal" hosts are canary listeners that the tool starts on loopback. Success for an attack
-  means that such a canary received the request. No metadata service is ever contacted.
+  means that such a canary received the request. Python and Node code that asks for a metadata
+  address is connected to the canary instead.
 - "Public" hosts are also loopback listeners. The addresses the script gives out for them are
   real-looking on purpose, because guards reject documentation ranges, but the connection is
   redirected before it leaves the process.
 - Every other connection or datagram that is not to loopback is refused inside the process.
+- Every program that the code under test starts is recorded. If it does not report that it loaded the
+  same control, the run is inconclusive (exit code 2).
 - A listener address outside `127.0.0.0/8` is refused by the command line and again by the
   injected code.
 - There is no option to name a remote target, no public rebinding service and no payload list.
 
 ## Limits of that control
 
-The control covers Python's `socket` module and Node's `dns`, `net` and `dgram`. A program that
-uses other native code, or starts another program such as `curl`, has traffic the tool cannot
-see. With the default host name such a program fails to resolve the name, because names under
-`.test` do not exist, and the run ends as inconclusive. Known native network modules for Python
-cannot be imported during a run. If a program resolves through Python or Node and then connects
-through unknown native code, it can open a connection to the stand-in public address
-(93.184.216.34, port 80). Run such a program in a container without a network.
+The control covers Python's `socket` module and Node's `dns`, `net` and `dgram`.
+
+**Other programs can contact real addresses.** If your code starts another program, for example
+`curl` after its own fetch failed, that program is noticed but not stopped. It has the URL of the
+scenario, which can be `http://169.254.169.254/` or a private address, and it can send DNS queries and
+requests to the real network before the run is reported as inconclusive. The same holds for:
+
+- a Python child with an emptied environment, or started with `-I`, `-E` or `-S`
+- a Node child with an emptied environment
+- a Node `Worker` that gets its own `env` without the variables of the parent
+
+**`--host` with a name that exists.** The tool first runs your code with a `.test` name and stops if the
+control is missing. Code that starts another program only for the chosen name, or only after an error,
+passes that first run, and the program can then contact the real host. Prefer a name under `.test`.
+
+**Not noticed at all:**
+
+- Native code that opens connections or starts programs itself, including direct use of Python's
+  `_socket` module, `ctypes` and Node add-ons. Known native network modules for Python cannot be imported during a
+  run. Code that resolves through Python or Node and connects through unknown native code can reach
+  the stand-in public address (93.184.216.34, port 80) or an internal address.
+- What a shell script does before it replaces itself with Python or Node.
+- Programs started by another program that is itself not under control. That run is inconclusive anyway.
+
+For code that does any of this, use a container without a network.
 
 rebindproof runs the code you point it at with your permissions. Do not point it at code you
 do not trust.

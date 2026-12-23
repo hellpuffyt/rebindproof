@@ -12,5 +12,6 @@ follow [Semantic Versioning](https://semver.org/).
 - Scenarios for redirects, several addresses in one answer, IPv6 and IPv4-mapped addresses,
   retries, connection reuse and repeated calls.
 - A timeline of lookups, connections and requests, with the cause and a suggested fix.
+- Runs end as inconclusive when the code starts a program that is not under control.
 - Command line with exit codes and JSON, and a Python API.
 - A benchmark of 28 guards, and trials on 12 published packages.

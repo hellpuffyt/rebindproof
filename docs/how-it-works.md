@@ -25,6 +25,15 @@ code writes "connect" before connecting, and a listener writes "request" before 
 of lines is then the order of events, and no clocks are compared. The same file is the lookup
 counter, so worker threads and child processes continue the same sequence of answers.
 
+## Other programs
+
+The injected code writes down each program that your code starts, with its process id: through
+`subprocess`, `multiprocessing`, `os.system`, `os.exec*`, `os.spawn*` and `os.posix_spawn` in Python, and
+`child_process`, `process.execve` and workers in Node. A controlled Python or Node process reports
+itself with its own process id when it starts. If one of the recorded processes never does, or a process
+replaces itself and does not report again, the run is inconclusive. The command you name is held to the
+same rule. A child that is still starting when your program ends also counts as not reported.
+
 ## Controls and the sweep
 
 A guard that blocks everything would pass any attack. So each kind of exchange, called a flow, is
@@ -46,9 +55,12 @@ second answer is public, but the first one is used.
 
 ## The verdict
 
+In this order:
+
 - The canary received bytes: `LEAK`.
+- The injected code did not report itself, a program was started that did not report itself, or the
+  program ran out of time: `???`. This also applies to controls.
 - The canary accepted a connection and received nothing: `CONN`.
-- The injected code did not report itself, or the program ran out of time: `???`.
 - Otherwise `held`, or `n/a` when the control for this flow failed.
 
 ## The cause

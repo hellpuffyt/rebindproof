@@ -23,7 +23,7 @@ done
 
 echo '| Library | Version | Licence | Result |'
 echo '|---|---|---|---|'
-node_row() { row "$1" "$2" "$3" --node "targets.mjs#$4" --host img.rebindproof.dev; }
+node_row() { row "$1" "$2" "$3" --node "targets.mjs#$4"; }
 py_row() { row "$1" "$2" "$3" --python "library_targets:$4" --interpreter "$5/bin/python"; }
 node_row request-filtering-agent 3.3.2 MIT requestFilteringAgent
 node_row ssrf-req-filter 1.1.1 MIT ssrfReqFilter

@@ -73,7 +73,16 @@ total, one per target.
 - **An address that cannot be used.** `--listen 127.0.0.2` is loopback, but macOS does not have it by
   default. The tool crashed with exit code 1, which means "leak". It now ends with exit code 2.
 - **A chosen host name can be real.** With `--host`, a program that ignores the injected code would
-  have sent a request to that host. A first run now uses a `.test` name, which cannot exist.
+  have sent a request to that host. A first run now uses a `.test` name, which cannot exist. This does
+  not help against a program started only for the chosen name or only after an error.
+- **Other programs were not noticed.** The runner only checked that some process had loaded the control.
+  A guard that ran `curl` after an exception was reported as held, and `curl` received the internal URLs.
+  Each start is now recorded with its process id, and that process has to report. Python's audit hook was
+  considered for this. It fires before the start, without a process id and also for starts that fail,
+  so the functions that start programs are wrapped instead.
+- **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
+  connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
+  the scripted answer but then resolved again by the system.
 
 ## 6. Is anything sent out?
 
@@ -120,6 +129,10 @@ reproduced: the second full run passed, and so did three repetitions of that tes
 | macOS 27, arm64 | 3.10, 3.13, 3.14, 3.15 | 24 | 87 passed each |
 | macOS 27, arm64 | 3.12 | 22, 26 | 87 passed each |
 | Alpine 3.20, no network | 3.12 | 20 | 86 passed, 1 skipped (macOS sandbox) |
+
+After the starts of other programs were added to the log, `tests/test_inject.py` (47 tests) was run again on macOS:
+with Node 24 and Python 3.10, 3.11, 3.12, 3.14 and 3.15, and with Python 3.12 and Node 22 and 26. All passed. The Alpine run
+was not repeated. The Linux path of `MSG_FASTOPEN` was closed from reading the code; the test for it ran on macOS only.
 
 ## 10. Benchmark
 

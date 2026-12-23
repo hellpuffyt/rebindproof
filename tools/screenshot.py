@@ -1,74 +1,94 @@
-"""Run a real command in a pseudo-terminal and draw what it printed as an SVG image.
+"""Run real commands and draw what they printed as PNG images. The commands are in docs/images/README.md.
 
-python tools/screenshot.py docs/images/naive-node.svg rebindproof --node ...
+python tools/screenshot.py /path/to/chrome-headless-shell
 """
 
 import html
-import os
-import pty
 import re
+import subprocess
 import sys
+import tempfile
+import textwrap
+from pathlib import Path
 
-WIDTH, LINE, CHAR = 118, 18, 7.83
-COLORS = {"31;1": "#ff7b72", "33;1": "#e3b341", "32": "#7ee787", "2": "#8b949e", "35;1": "#d2a8ff"}
-
-
-def capture(command):
-    chunks = []
-
-    def read(fd):
-        data = os.read(fd, 65536)
-        chunks.append(data)
-        return data
-
-    pty.spawn(command, read)
-    return b"".join(chunks).decode().replace("\r\n", "\n").rstrip("\n")
+ROOT = Path(__file__).parent.parent
+IMAGES = ROOT / "docs/images"
+COLUMNS, SIZE, LINE = 82, 14, 20
+THEMES = {
+    "dark": {"back": "#0d1117", "text": "#e6edf3", "LEAK": "#ff7b72", "held": "#7ee787", "ok": "#8b949e"},
+    "light": {"back": "#ffffff", "text": "#1f2328", "LEAK": "#cf222e", "held": "#1a7f37", "ok": "#59636e"},
+}
+FONT = "font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 
-def wrap(line):
-    """Break a line where the terminal would, not counting color codes."""
-    out, column = [], 0
-    for part in re.split(r"(\x1b\[[\d;]*m)", line):
-        if part.startswith("\x1b"):
-            out.append(part)
-            continue
-        for char in part:
-            if column == WIDTH:
-                out.append("\n")
-                column = 0
-            out.append(char)
-            column += 1
-    return "".join(out).split("\n")
+def commands():
+    """Name of each picture and its command, read from docs/images/README.md."""
+    text = (IMAGES / "README.md").read_text(encoding="utf-8")
+    return re.findall(r"^`([\w-]+?)(?:-light)?\.png[^\n]*\n\n```sh\n(.*?)\n```", text, re.M | re.S)
 
 
-def spans(line):
-    color, out = None, []
-    for part in re.split(r"(\x1b\[[\d;]*m)", line):
-        if part.startswith("\x1b"):
-            color = COLORS.get(part[2:-1])
-        elif part:
-            fill = f' fill="{color}"' if color else ""
-            out.append(f"<tspan{fill}>{html.escape(part)}</tspan>")
-    return "".join(out)
+def output(command):
+    done = subprocess.run(["/bin/sh", "-c", command], cwd=ROOT, capture_output=True, text=True)  # noqa: S603
+    if not done.stdout.strip():
+        raise SystemExit(f"no output from: {command}\n{done.stderr}")
+    return done.stdout.rstrip("\n").split("\n")
+
+
+def body(lines, theme):
+    """Lines broken between words, as wide as the picture. Only the verdict at the start gets a color."""
+    out = []
+    for line in lines:
+        for part in textwrap.wrap(line, COLUMNS, drop_whitespace=False, break_on_hyphens=False) or [""]:
+            text = html.escape(part)
+            word = part.split(" ")[0]
+            if word in theme:
+                text = f'<b style="color:{theme[word]}">{word}</b>' + text[len(word) :]
+            out.append(text)
+    return out
+
+
+def shoot(browser, page, width, height, scale, target):
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder, "page.html")
+        file.write_text(f'<!doctype html><meta charset="utf-8">{page}', encoding="utf-8")
+        subprocess.run(  # noqa: S603
+            [browser, f"--screenshot={target}", f"--window-size={width},{height}",
+             f"--force-device-scale-factor={scale}", "--hide-scrollbars", file.as_uri()],
+            check=True, capture_output=True,
+        )  # fmt: skip
 
 
 def main():
-    target, *command = sys.argv[1:]
-    lines = ["$ " + " ".join(command)]
-    for line in capture(command).split("\n"):
-        lines += wrap(line)
-    width, height = int(WIDTH * CHAR) + 32, len(lines) * LINE + 28
-    rows = "\n".join(
-        f'<text x="16" y="{28 + i * LINE}" xml:space="preserve">{spans(line)}</text>'
-        for i, line in enumerate(lines)
-    )
-    with open(target, "w", encoding="utf-8") as fh:
-        fh.write(
-            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-            f'viewBox="0 0 {width} {height}" font-size="13" fill="#e6edf3" '
-            'font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">\n'
-            f'<rect width="100%" height="100%" rx="8" fill="#0d1117"/>\n{rows}\n</svg>\n'
-        )
+    browser = sys.argv[1]
+    for name, command in commands():
+        printed = output(command)
+        if name == "social-preview":
+            theme = THEMES["dark"]
+            page = (
+                f'<body style="margin:0;padding:56px 64px;background:{theme["back"]};color:{theme["text"]};'
+                'font-family:system-ui,sans-serif"><div style="font-size:72px;font-weight:700">'
+                'rebindproof</div><div style="font-size:30px;margin:12px 0 36px">Does your SSRF guard '
+                "still hold when DNS changes its answer?</div>"
+                f'<pre style="{FONT};font-size:23px;line-height:32px;margin:0">'
+            )
+            shoot(
+                browser,
+                page + "\n".join(body(printed, theme)) + "</pre>",
+                1280,
+                640,
+                1,
+                IMAGES / f"{name}.png",
+            )
+            continue
+        for variant, theme in THEMES.items():
+            lines = body(("$ " + command).split("\n"), theme)
+            lines += ["", *body(printed, theme)]
+            page = (
+                f'<body style="margin:0;padding:16px;background:{theme["back"]};color:{theme["text"]}">'
+                f'<pre style="{FONT};font-size:{SIZE}px;line-height:{LINE}px;margin:0">'
+            )
+            size = (int(COLUMNS * SIZE * 0.6023) + 40, len(lines) * LINE + 32)
+            shoot(browser, page + "\n".join(lines) + "</pre>", *size, 2, IMAGES / f"{name}-{variant}.png")
 
 
 if __name__ == "__main__":

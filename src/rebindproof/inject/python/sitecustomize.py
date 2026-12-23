@@ -5,11 +5,13 @@ loopback, and refuses every other connection that would leave the machine.
 Runs inside somebody else's program: standard library only, Python 3.9 or later.
 """
 
+import _posixsubprocess
 import errno
 import ipaddress
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 
@@ -19,6 +21,7 @@ import threading
 UNCONTROLLED = ("aiodns", "curl_cffi", "eventlet", "gevent", "pycares", "pycurl", "uvloop")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PLUMBING = (__file__, socket.__file__, subprocess.__file__, os.__file__, "<frozen os>")
 
 
 def install(config):  # one closure keeps the originals out of the program's reach
@@ -42,7 +45,7 @@ def install(config):  # one closure keeps the originals out of the program's rea
 
     def caller():
         frame = sys._getframe(1)
-        while frame and frame.f_code.co_filename in (__file__, socket.__file__):
+        while frame and frame.f_code.co_filename in PLUMBING:
             frame = frame.f_back
         if frame is None:
             return "unknown"
@@ -193,15 +196,69 @@ def install(config):  # one closure keeps the originals out of the program's rea
             return peers.get(base.getsockname(self)[1], peer)
         return peer
 
+    def datagram_address(sock, address):
+        """A stream socket can connect while sending (MSG_FASTOPEN), past connect(). Refuse that."""
+        if sock.family in (socket.AF_INET, socket.AF_INET6) and sock.type & 0xF == socket.SOCK_STREAM:
+            write({"e": "connect", "addr": address[0], "to": "blocked", "port": address[1], "by": caller()})
+            raise refuse()
+        return reroute(sock, address)[0]
+
     def sendto(self, data, *rest):
-        reroute(self, rest[-1])
-        return base.sendto(self, data, *rest)
+        return base.sendto(self, data, *rest[:-1], datagram_address(self, rest[-1]))
 
     def sendmsg(self, buffers, ancdata=(), flags=0, address=None):
         if address is None:
             return base.sendmsg(self, buffers, ancdata, flags)
-        reroute(self, address)
-        return base.sendmsg(self, buffers, ancdata, flags, address)
+        return base.sendmsg(self, buffers, ancdata, flags, datagram_address(self, address))
+
+    # Other programs are outside this control. Each start is written down with its process id, and
+    # the runner expects a "hello" from that process.
+    def started(path, pid):
+        name = "file descriptor" if isinstance(path, int) else os.path.basename(os.fsdecode(path))
+        write({"e": "start", "program": name, "child": pid, "by": caller()})
+
+    def recorded(real, program):
+        def start(*args, **options):
+            pid = real(*args, **options)
+            started(program(args), pid)
+            return pid
+
+        return start
+
+    def replacing(real):
+        def execute(path, *args):
+            if not isinstance(path, int) and not os.path.exists(path):
+                return real(path, *args)  # raises; execvp tries every folder of PATH this way
+            started(path, os.getpid())
+            try:
+                return real(path, *args)
+            finally:  # only reached when nothing was started
+                write({"e": "unstarted", "child": os.getpid()})
+
+        return execute
+
+    real_execute_child = subprocess.Popen._execute_child
+
+    def execute_child(self, *args, **options):
+        try:
+            return real_execute_child(self, *args, **options)
+        except Exception:
+            write({"e": "unstarted", "child": getattr(self, "pid", None)})
+            raise
+
+    def system(command):
+        return os.waitpid(os.posix_spawn("/bin/sh", ["sh", "-c", command], os.environ), 0)[1]
+
+    fork_exec = recorded(_posixsubprocess.fork_exec, lambda args: args[0][0])
+    _posixsubprocess.fork_exec = fork_exec  # multiprocessing calls this one
+    if hasattr(subprocess, "_fork_exec"):
+        subprocess._fork_exec = fork_exec
+    subprocess.Popen._execute_child = execute_child
+    for function in ("posix_spawn", "posix_spawnp"):
+        if hasattr(os, function):
+            setattr(os, function, recorded(getattr(os, function), lambda args: args[0]))
+    os.execv, os.execve = replacing(os.execv), replacing(os.execve)
+    os.system = system
 
     for module in UNCONTROLLED:
         sys.modules[module] = None  # makes "import" raise ModuleNotFoundError
@@ -210,6 +267,7 @@ def install(config):  # one closure keeps the originals out of the program's rea
     socket.gethostbyname_ex = gethostbyname_ex
     socket.gethostbyaddr = gethostbyaddr
     socket.getnameinfo = getnameinfo
+    socket.SocketType = socket.socket  # was the base class, which is not patched
     socket.socket.connect = connect
     socket.socket.connect_ex = connect_ex
     socket.socket.getpeername = getpeername

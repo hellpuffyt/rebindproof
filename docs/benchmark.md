@@ -37,8 +37,16 @@ This takes about three minutes. `--write` updates [results.json](../bench/result
 | `blindThirdCall` | The mistake starts at the third call. The tool makes two |
 | `blind_nat64` | It accepts `64:ff9b::/96`. Whether that leads inward depends on the network, so it is not a scenario |
 
-Known, and not represented by a guard: a connection step that asks only for AAAA records. The `rebind`
-scenarios change to an IPv4 address, so that lookup gets no answer and the run counts as held.
+Known, and not represented by a guard, so not counted in the table above. Both were tried by hand and
+ended with exit code 0:
+
+- A guard that fails open: when its own lookup raises an error, it fetches the URL anyway. No scenario
+  makes a lookup fail.
+- A weak second check: the first check is complete, the one before connecting blocks only loopback. The
+  `rebind` scenarios change to `127.0.0.1` or its IPv4-mapped form, never to a private or metadata address.
+
+A connection step that asks only for AAAA records is not missed but cannot be tested: the first control has
+only an IPv4 address, so the tool stops with exit code 2.
 
 ## How far this goes
 

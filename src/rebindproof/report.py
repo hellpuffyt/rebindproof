@@ -55,6 +55,8 @@ def timeline(case: Case) -> list[str]:
             elif e.get("status") == 503:
                 line += ", answered 503"
             lines.append(line)
+        elif e["e"] == "start":
+            lines.append(f"start     {e['program']}   [{e['by']}]")
         elif e["e"] == "result":
             lines.append(f"call {e['call']}    " + (f"raised {e['error']}" if e["error"] else "returned"))
         elif e["e"] == "exit" and e["code"] is None:
@@ -120,8 +122,9 @@ def render(report: Report, color: bool = False, verbose: bool = False) -> str:
 
 def as_dict(report: Report) -> dict[str, Any]:
     def visible(case: Case) -> list[dict[str, Any]]:
-        hidden = ("hello", "exit", "fatal")
-        return [{k: v for k, v in e.items() if k != "pid"} for e in case.events if e["e"] not in hidden]
+        hidden = ("hello", "exit", "fatal", "unstarted")
+        events = [e for e in case.events if e["e"] not in hidden]
+        return [{k: v for k, v in e.items() if k not in ("pid", "child")} for e in events]
 
     return {
         "tool": "rebindproof",

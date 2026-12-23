@@ -1,7 +1,12 @@
 """What the injected code does inside real Python and Node processes."""
 
+import importlib
 import json
+import socket
 import sys
+from pathlib import Path
+
+import pytest
 
 from rebindproof.runner import CONNECTED, HELD, INCONCLUSIVE, LEAK, Runner, Target
 from rebindproof.scenarios import DEFAULT_HOST, PUBLIC, PUBLIC_6, Scenario
@@ -222,3 +227,136 @@ for name in ("uvloop", "pycurl", "gevent"):
     except ImportError as e: print(e)"""
     _, events, _ = run(tmp_path, "python", code)
     assert events[-1]["output"].count("halted; None in sys.modules") == 3
+
+
+# "true" stands for curl here: a program that is not under control and contacts nothing.
+PY_CHILD = "import os, subprocess, sys, multiprocessing\nok = [sys.executable, '-c', 'pass']\n"
+OTHER_PY = {
+    "run": "subprocess.run(['true'])",
+    "shell": "subprocess.run('true; true', shell=True)",
+    "system": "os.system('true')",
+    "spawnlp": "os.spawnlp(os.P_WAIT, 'true', 'true')",
+    "exec": "os.execvp('true', ['true'])",
+    "posix_spawn": "os.waitpid(os.posix_spawnp('true', ['true'], os.environ), 0)",
+    "close_fds": "subprocess.run(['true'], close_fds=False)",
+    "good child first": "subprocess.run(ok); subprocess.run(['true'])",
+    "good child last": "subprocess.run(['true']); subprocess.run(ok)",
+    "empty environment": "subprocess.run(ok, env={})",
+    "isolated": "subprocess.run([sys.executable, '-I', '-c', 'pass'])",
+}
+JS_CHILD = """
+import { spawnSync, execFileSync, exec, spawn } from 'node:child_process';
+import { Worker, SHARE_ENV } from 'node:worker_threads'; import { once } from 'node:events';
+const ok = [process.execPath, ['-e', '0']];
+"""
+OTHER_JS = {
+    "spawnSync": "spawnSync('true')",
+    "execFileSync": "execFileSync('true')",
+    "exec": "exec('true; true')",
+    "spawn": "spawn('true')",
+    "good child first": "spawnSync(...ok); spawnSync('true')",
+    "good child last": "spawnSync('true'); spawnSync(...ok)",
+    "clean environment": "spawnSync(...ok, { env: {} })",
+    "worker": "new Worker('0', { eval: true, env: {} })",
+    "execve": "process.execve ? process.execve('/bin/sh', ['sh', '-c', 'exit']) : spawnSync('true')",
+}
+
+
+@pytest.mark.parametrize("name", OTHER_PY)
+def test_python_starting_an_uncontrolled_program_is_inconclusive(tmp_path, name):
+    verdict, events, _ = run(tmp_path, "python", PY_CHILD + OTHER_PY[name])
+    assert verdict == INCONCLUSIVE
+    assert of(events, "start")
+
+
+@pytest.mark.parametrize("name", OTHER_JS)
+def test_node_starting_an_uncontrolled_program_is_inconclusive(tmp_path, name):
+    assert run(tmp_path, "node", JS_CHILD + OTHER_JS[name])[0] == INCONCLUSIVE
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "subprocess.run(ok); subprocess.run(ok, close_fds=False)\n"
+        "os.waitpid(os.posix_spawn(ok[0], ok, os.environ), 0)",
+        "os.system(f'{sys.executable} -c pass'); os.spawnv(os.P_WAIT, ok[0], ok); os.execv(ok[0], ok)",
+        """
+def start(method):
+    p = multiprocessing.get_context(method).Process(target=print); p.start(); p.join(); assert p.exitcode == 0
+if __name__ == "__main__": start("spawn"); start("fork")""",
+        """
+for f in (lambda: subprocess.run(["no-such-program"]), lambda: os.execvp("no-such-program", ["x"]),
+          lambda: os.execv("/", ["x"]), lambda: subprocess.run(["/"], close_fds=False)):
+    try: f()
+    except OSError: pass
+    else: raise SystemExit("started")""",
+    ],
+    ids=["subprocess", "replaced", "multiprocessing", "failed starts"],
+)
+def test_controlled_python_children_are_allowed(tmp_path, code):
+    verdict, events, _ = run(tmp_path, "python", PY_CHILD + code)
+    assert (verdict, events[-1]["code"]) == (HELD, 0), events
+
+
+def test_controlled_node_children_and_workers_are_allowed(tmp_path):
+    code = """spawnSync(...ok); execFileSync(...ok); await once(spawn(...ok), 'exit');
+await once(exec(`"${process.execPath}" -e 0`), 'exit'); spawnSync('no-such-program');
+for (const o of [{}, { env: SHARE_ENV }, { env: { ...process.env } }, { execArgv: [] }])
+  await once(new Worker('0', { eval: true, ...o }), 'exit');"""
+    verdict, events, _ = run(tmp_path, "node", JS_CHILD + code)
+    assert (verdict, events[-1]["code"]) == (HELD, 0), events
+
+
+def test_a_launcher_that_keeps_running_is_inconclusive(tmp_path):
+    runner = Runner(Target.command(["sh", "-c", f"{sys.executable} -c pass; true {{url}}"]))
+    scenario = Scenario("t/t", "", {}, url=URL)
+    case = runner.judge(scenario, runner.observe(scenario))
+    assert case.verdict == INCONCLUSIVE
+    assert "command itself" in case.reason
+
+
+def test_a_late_check_does_not_hide_an_uncontrolled_program(tmp_path):
+    code = PEER_CHECK.replace("s.close();", "s.close(); __import__('subprocess').run(['true']);")
+    assert run(tmp_path, "python", code, [["127.0.0.1"]])[0] == INCONCLUSIVE
+
+
+def test_python_socket_type_is_controlled_too(tmp_path):
+    assert run(tmp_path, "python", "import socket; print(socket.SocketType is socket.socket)")[2] == "True"
+
+
+def test_python_stream_sockets_cannot_connect_by_sending(tmp_path):
+    code = """
+import socket
+server = socket.create_server(("127.0.0.1", 0)); server.settimeout(0.3)
+flags = getattr(socket, "MSG_FASTOPEN", 0)
+def attempt(send):
+    try: send(socket.socket()); return "sent"
+    except OSError as e: return type(e).__name__
+print(attempt(lambda s: s.sendto(b"x", flags, server.getsockname())),
+      attempt(lambda s: s.sendmsg([b"x"], [], flags, server.getsockname())),
+      attempt(lambda s: server.accept()))"""
+    assert run(tmp_path, "python", code)[2] == "ConnectionRefusedError ConnectionRefusedError TimeoutError"
+
+
+def test_python_datagrams_go_to_the_scripted_address_not_to_the_name(tmp_path):
+    code = f"""
+import socket
+r = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); r.bind(("127.0.0.1", 0)); r.settimeout(2)
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); to = ("{DEFAULT_HOST}", r.getsockname()[1])
+s.sendto(b"a", to); s.sendmsg([b"b"], [], 0, to); print(r.recv(9) + r.recv(9))"""
+    assert run(tmp_path, "python", code, [["127.0.0.1"]])[2] == "b'ab'"
+
+
+def test_the_python_example_rejects_nat64_and_keeps_the_query(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(Path(__file__).parent.parent)
+    monkeypatch.chdir(Path(__file__).parent.parent)
+    pinned = importlib.import_module("examples.python.pinned")
+    real = socket.getaddrinfo
+    answer = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::a9fe:a9fe", 80, 0, 0))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **options: answer)
+    with pytest.raises(ValueError, match="blocked"):
+        pinned.public_address("img.example")
+    monkeypatch.setattr(socket, "getaddrinfo", real)
+    runner = Runner(Target.python("examples.python.pinned:fetch"))
+    events = runner.observe(Scenario("t/t", "", {DEFAULT_HOST: [[PUBLIC]]}, url=URL + "?a=1&b=2"))
+    assert "/start?a=1&b=2" in of(events, "request")[0]["line"]

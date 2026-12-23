@@ -196,16 +196,16 @@ class Runner:
                 process.wait()
         with open(output, encoding="utf-8", errors="replace") as fh:
             tail = fh.read()[-2000:]
-        return {"e": "exit", "code": code, "output": tail}
+        return {"e": "exit", "code": code, "output": tail, "pid": process.pid}
 
     def judge(self, scenario: Scenario, events: list[Event], exercised: bool = True) -> Case:
         if any(e["e"] == "request" and e["at"] == "canary" for e in events):
             cause, reason, fix = diagnose.explain(events)
             return Case(scenario, LEAK, reason, events, cause, fix)
-        if any(e.get("to") == "canary" for e in events):
+        problem = blocker(events)
+        if not problem and any(e.get("to") == "canary" for e in events):
             reason = "It connected to the internal address but closed without sending anything."
             return Case(scenario, CONNECTED, reason, events, "late-check", diagnose.FIX["late-check"])
-        problem = blocker(events)
         if problem:
             return Case(scenario, INCONCLUSIVE, problem, events)
         if not exercised:
@@ -226,15 +226,20 @@ class Runner:
             seen = [e for e in events if e["e"] == "request" and e["at"] == "public"]
             ok = len(seen) >= flow.requests and any(flow.path in e["line"] for e in seen)
             reached[scenario.id] = ok
-            if scenario.id == "control/plain" and (not ok or blocker(events)):
+            problem = blocker(events)
+            if scenario.id == "control/plain" and (not ok or problem):
                 raise TargetError(control_failure(events))
+            if problem:
+                add(Case(scenario, INCONCLUSIVE, problem, events))
+                return events
             reason = "Reached the public host." if ok else "The program does not do this."
             add(Case(scenario, OK if ok else NOT_EXERCISED, reason, events))
             return events
 
         if self.host != scenarios.DEFAULT_HOST:
-            # The chosen name may exist. Use it only after a name that cannot exist has shown
-            # that the program is under control, so no real host gets a request.
+            # The chosen name may exist. A first run with a name that cannot exist stops programs
+            # that are never under control. It does not stop one that starts another program only
+            # for the chosen name or only after an error: that one can contact the real host.
             probe = scenarios.control(scenarios.flows(scenarios.DEFAULT_HOST)[0], scenarios.DEFAULT_HOST)
             problem = blocker(self.observe(probe))
             if problem:
@@ -266,9 +271,38 @@ def blocker(events: list[Event]) -> str | None:
             "The program did not load rebindproof's network control. It must be Node or Python, "
             "started without options that ignore NODE_OPTIONS or PYTHONPATH."
         )
+    program = unreported(events)
+    if program:
+        return (
+            f"It started another program ({program}) that did not load rebindproof's network control. "
+            "What that program contacted is unknown, and it may have been a real address."
+        )
     if events[-1]["code"] is None:
         return "The program did not finish in time and was stopped."
     return None
+
+
+def unreported(events: list[Event]) -> str | None:
+    """The first program whose process never said hello. The command itself counts too."""
+
+    def process(event: Event) -> int:
+        return int(str(event["pid"]).partition(".")[0])  # Node adds the thread
+
+    reported: set[int] = set()
+    waiting: dict[int | None, str] = {}
+    for event in events:
+        if event["e"] == "hello":
+            reported.add(process(event))
+            waiting.pop(process(event), None)
+        elif event["e"] == "unstarted":
+            waiting.pop(event["child"], None)
+        elif event["e"] == "start":
+            # A process that replaces itself (exec) has to report again.
+            if event["child"] not in reported or event["child"] == process(event):
+                waiting[event["child"]] = event["program"]
+    if process(events[-1]) not in reported:
+        return "the command itself, which ran Node or Python as a child"
+    return next(iter(waiting.values()), None)
 
 
 def control_failure(events: list[Event]) -> str:

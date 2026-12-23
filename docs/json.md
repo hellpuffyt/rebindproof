@@ -28,6 +28,7 @@ Events have a type in `e`:
 | `lookup` | `name`; `n`, the number of this lookup of the name; `record`: `any`, `A` or `AAAA`; `answers`; `api`; `by`, the source line that asked |
 | `connect` | `addr`; `to`: `public`, `canary`, `refused` (a stand-in that is down) or `blocked` (not part of the test, with `port`); `by` |
 | `request` | `at`: `public` or `canary`; `line`; `host`; `status`, 0 if the connection was dropped; `location` |
+| `start` | `program`, the file name of another program that was started; `by` |
 | `result` | `call`; `error`, or `null` if your function returned |
 
 If your code could not be tested at all, nothing is printed on standard output, the reason goes to

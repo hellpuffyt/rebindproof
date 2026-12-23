@@ -11,7 +11,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const util = require('node:util');
-const { threadId } = require('node:worker_threads');
+const workers = require('node:worker_threads');
 
 /** @typedef {{role: string, host: string, port: number}} Route */
 /** @typedef {{log: string, port: number, names: Record<string, string[][]>, routes: Record<string, Route>}} Config */
@@ -38,7 +38,7 @@ function install(config) {
 
   /** @param {Record<string, unknown>} event */
   const write = (event) =>
-    fs.writeSync(log, JSON.stringify({ ...event, pid: `${process.pid}.${threadId}` }) + '\n');
+    fs.writeSync(log, JSON.stringify({ ...event, pid: `${process.pid}.${workers.threadId}` }) + '\n');
 
   function caller() {
     const limit = Error.stackTraceLimit;
@@ -49,7 +49,7 @@ function install(config) {
       const found = /\(?((?:file:\/\/|node:|\/|[A-Za-z]:\\).*?):(\d+):\d+\)?$/.exec(line);
       if (!found || found[1] === __filename) continue;
       if (found[1].startsWith('node:')) {
-        if (/^node:(internal\/(process|timers|async|util)|events|diagnostics)/.test(found[1])) continue;
+        if (/^node:(internal\/(process|timers|async|util|child_process)|child_process|events|diagnostics)/.test(found[1])) continue;
         return found[1];
       }
       const file = found[1].startsWith('file:') ? fileURLToPath(found[1]) : found[1];
@@ -254,6 +254,49 @@ function install(config) {
       return REFUSED;
     };
   }
+
+  // Other programs are outside this control. Each start is written down with its process id, and
+  // the runner expects a "hello" from that process.
+  /** @param {unknown} program @param {number | null} child */
+  const started = (program, child) =>
+    write({ e: 'start', program: path.basename(String(program)), child, by: caller() });
+  const { Process } = binding('process_wrap');
+  const realSpawn = Process.prototype.spawn;
+  Process.prototype.spawn = function spawn(/** @type {any[]} */ ...args) {
+    const status = realSpawn.apply(this, args);
+    if (!status) started(args[0]?.file ?? args[0], this.pid); // Node versions pass one object or a list
+    return status;
+  };
+  const sync = binding('spawn_sync');
+  const realSpawnSync = sync.spawn;
+  sync.spawn = function spawn(/** @type {any} */ options) {
+    const result = realSpawnSync(options);
+    if (result.pid) started(options.file, result.pid);
+    return result;
+  };
+  /** @type {any} */
+  const proc = process;
+  if (proc.execve) {
+    const realExecve = proc.execve;
+    proc.execve = function execve(/** @type {string} */ file, /** @type {any[]} */ ...rest) {
+      started(file, process.pid);
+      return realExecve.call(process, file, ...rest);
+    };
+  }
+  // A worker with its own environment does not load this file, so nothing can report from there.
+  const loaded = (/** @type {any} */ env) =>
+    env.REBINDPROOF_CONFIG && String(env.NODE_OPTIONS).includes(path.basename(__filename));
+  const RealWorker = workers.Worker;
+  /** @type {any} */ (workers).Worker = class Worker extends RealWorker {
+    /** @param {string | URL} file @param {import('node:worker_threads').WorkerOptions} [options] */
+    constructor(file, options) {
+      super(file, options);
+      const env = options?.env;
+      if (!loaded(env && env !== workers.SHARE_ENV ? env : process.env)) {
+        started('worker thread with its own environment', null);
+      }
+    }
+  };
 
   require('node:module').syncBuiltinESMExports();
   write({ e: 'hello', runtime: `node ${process.versions.node.split('.')[0]}` });
