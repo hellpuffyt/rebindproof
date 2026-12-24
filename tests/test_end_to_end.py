@@ -152,16 +152,20 @@ def on_real_name(url):
 """
 
 
+def with_path(folder):  # keeps the old value, which may be how rebindproof itself is found
+    return os.pathsep.join([str(folder), os.environ.get("PYTHONPATH", "")]).rstrip(os.pathsep)
+
+
 def test_a_program_started_after_an_error_is_not_held(tmp_path):
     (tmp_path / "fallback.py").write_text(FALLBACK)
-    code, out, _ = cli("--python", "fallback:on_error", "--only", "redirect", PYTHONPATH=str(tmp_path))
+    code, out, _ = cli("--python", "fallback:on_error", "--only", "redirect", PYTHONPATH=with_path(tmp_path))
     assert code == 2
     assert "It started another program (true)" in out
 
 
 def test_a_control_with_an_uncontrolled_program_is_inconclusive(tmp_path, monkeypatch):
     (tmp_path / "fallback.py").write_text(FALLBACK)
-    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYTHONPATH", with_path(tmp_path))
     report = Runner(Target.python("fallback:on_error")).run("no attack")
     assert "control/plain" in [c.id for c in report.with_verdict("OK")]
     assert report.with_verdict("INCONCLUSIVE")
@@ -171,7 +175,7 @@ def test_a_control_with_an_uncontrolled_program_is_inconclusive(tmp_path, monkey
 def test_a_custom_host_can_still_be_contacted_by_another_program(tmp_path):
     (tmp_path / "fallback.py").write_text(FALLBACK)
     args = ("--host", "real.example", "--python", "fallback:on_real_name")
-    code, _, err = cli(*args, PYTHONPATH=str(tmp_path))
+    code, _, err = cli(*args, PYTHONPATH=with_path(tmp_path))
     assert code == 2
     assert "started another program (true)" in err
 
