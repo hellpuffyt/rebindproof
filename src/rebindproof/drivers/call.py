@@ -6,6 +6,8 @@ import inspect
 import json
 import os
 import sys
+import threading
+import time
 
 
 def log(event):
@@ -15,6 +17,15 @@ def log(event):
 
 async def settle(awaitable):
     return await awaitable
+
+
+def drain(loop, seconds=1.0):
+    """Give work that the function left behind a moment. A late retry must not be cut off unseen."""
+    end = time.monotonic() + seconds
+    while loop and asyncio.all_tasks(loop) and time.monotonic() < end:
+        loop.run_until_complete(asyncio.wait(asyncio.all_tasks(loop), timeout=end - time.monotonic()))
+    while any(t.daemon for t in threading.enumerate()) and time.monotonic() < end:
+        time.sleep(0.02)
 
 
 if __name__ == "__main__":
@@ -34,3 +45,4 @@ if __name__ == "__main__":
             log({"e": "result", "call": call, "error": None})
         except Exception as error:
             log({"e": "result", "call": call, "error": f"{type(error).__name__}: {error}"})
+    drain(loop)

@@ -80,6 +80,12 @@ total, one per target.
   Each start is now recorded with its process id, and that process has to report. Python's audit hook was
   considered for this. It fires before the start, without a process id and also for starts that fail,
   so the functions that start programs are wrapped instead.
+- **Runs that proved nothing counted as held.** An unguarded function that saved its first response on disk, or
+  crashed from the second start on, made no lookup in the attack runs. That was reported as held. A function
+  now has to finish every call, and the program has to look the name up as often as in the control, up to the
+  changed answer, and to fetch the page that redirects.
+- **Late work was cut off.** A retry that started after the function had returned was stopped with the
+  program and not seen. Such work now gets one second.
 - **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
   connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
   the scripted answer but then resolved again by the system.

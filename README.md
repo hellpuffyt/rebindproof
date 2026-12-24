@@ -137,6 +137,11 @@ standard library.
 - **A changed answer is always loopback.** The `rebind` scenarios change to `127.0.0.1` or its IPv4-mapped
   form. A guard whose last check blocks only loopback, and not `10.0.0.5` or `169.254.169.254`, is
   reported as `held`.
+- **Work left in the background** gets one second after your function returns. What it does later is cut
+  off and not seen. A command gets no extra time, and its child processes are stopped when it ends.
+- **A command that fails** for another reason, after it looked up the name, looks the same as one that refused. For
+  the `url/` attacks not even a lookup is expected. Test a function if you can: there, a crash or an early
+  exit ends as inconclusive.
 - **`held` is not proof of safety.** It means these scenarios did not get through.
 - Windows is not supported.
 
@@ -173,7 +178,7 @@ Each line of the result is one scenario:
 | Word | Meaning | Exit code |
 |---|---|---|
 | `ok` | A control: your code can do this with public addresses only | |
-| `held` | No connection reached the internal address | 0 |
+| `held` | The program met the attack and no connection reached the internal address | 0 |
 | `LEAK` | The canary received a request | 1 |
 | `CONN` | The canary got a connection without a request. The guard checks too late, but no request was sent | 0, or 1 with `--strict` |
 | `n/a` | Your code does not do this at all, for example it does not follow redirects | 0 |
@@ -294,7 +299,7 @@ pip install -e '.[dev]'
 pytest
 ```
 
-122 tests: the model, the injected code in real Python and Node processes, and whole guards through
+150 tests: the model, the injected code in real Python and Node processes, and whole guards through
 the command line. One of them repeats a full run inside the macOS sandbox with all non-loopback
 traffic forbidden and expects the same output. See [CONTRIBUTING.md](CONTRIBUTING.md) for lint
 and type checks, and the [journal](docs/ENGINEERING_JOURNAL.md) for the versions that were run.

@@ -88,7 +88,7 @@ def explain(events: list[Event]) -> tuple[str, str, str]:
     return cause, text, FIX[cause]
 
 
-def why_held(events: list[Event]) -> str:
+def why_held(events: list[Event], changed: bool) -> str:
     errors = [e["error"] for e in events if e["e"] == "result" and e["error"]]
     lookups = [e for e in events if e["e"] == "lookup"]
     internal = any(not is_public(a) for e in lookups for a in e["answers"])
@@ -96,4 +96,6 @@ def why_held(events: list[Event]) -> str:
         return f"No connection to the internal address. The call ended with {errors[-1]}"
     if internal:
         return "It was given an internal address and did not connect to it."
-    return "It never asked again, so the changed answer had no effect."
+    if changed:
+        return "It never asked again, so the changed answer had no effect."
+    return "No connection to the internal address."

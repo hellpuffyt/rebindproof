@@ -56,6 +56,8 @@ passes that first run, and the program can then contact the real host. Prefer a 
   `_socket` module, `ctypes` and Node add-ons. Known native network modules for Python cannot be imported during a
   run. Code that resolves through Python or Node and connects through unknown native code can reach
   the stand-in public address (93.184.216.34, port 80) or an internal address.
+- What work left in the background does later than one second after your function returned, because the
+  program is stopped then.
 - What a shell script does before it replaces itself with Python or Node.
 - Programs started by another program that is itself not under control. That run is inconclusive anyway.
 

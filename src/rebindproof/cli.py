@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
+from types import FrameType
 
 from . import __version__
 from .report import Renderer, summary, to_json
@@ -54,8 +56,15 @@ def pick_target(args: argparse.Namespace) -> Target:
     return Target.command(args.command)
 
 
+def stop(number: int, frame: FrameType | None) -> None:
+    raise SystemExit(128 + number)  # unlike the default action, this runs the cleanup in Runner
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) == signal.SIG_DFL:  # nohup ignores SIGHUP; keep that
+            signal.signal(number, stop)
     render = Renderer(sys.stdout.isatty() and "NO_COLOR" not in os.environ, args.verbose)
 
     def show(case: Case) -> None:
@@ -68,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     except (TargetError, ValueError, OSError) as error:  # exit code 1 is reserved for leaks
         print(f"rebindproof: {error}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("rebindproof: interrupted", file=sys.stderr)
+        return 130
     report.strict = args.strict
     if not any(c.scenario.group != "control" for c in report.cases):
         print(f"rebindproof: no attack id starts with {args.only!r}", file=sys.stderr)

@@ -140,6 +140,8 @@ class Runner:
         require_loopback(self.listen)
         if os.name != "posix":
             raise TargetError("only macOS and Linux are supported")
+        if not 0 < self.timeout < float("inf"):  # also false for nan
+            raise ValueError("the timeout must be a number of seconds above 0")
 
     def observe(self, scenario: Scenario) -> list[Event]:
         """Run the program once under one scenario and return everything that happened."""
@@ -202,15 +204,35 @@ class Runner:
         if any(e["e"] == "request" and e["at"] == "canary" for e in events):
             cause, reason, fix = diagnose.explain(events)
             return Case(scenario, LEAK, reason, events, cause, fix)
-        problem = blocker(events)
+        problem = self.problem(scenario, events)
         if not problem and any(e.get("to") == "canary" for e in events):
             reason = "It connected to the internal address but closed without sending anything."
             return Case(scenario, CONNECTED, reason, events, "late-check", diagnose.FIX["late-check"])
         if problem:
             return Case(scenario, INCONCLUSIVE, problem, events)
+        problem = undelivered(scenario, events, exercised)
+        if problem:
+            return Case(scenario, INCONCLUSIVE, problem, events)
         if not exercised:
             return Case(scenario, NOT_EXERCISED, "The program does not get this far.", events)
-        return Case(scenario, HELD, diagnose.why_held(events), events)
+        return Case(scenario, HELD, diagnose.why_held(events, scenario.group == "rebind"), events)
+
+    def problem(self, scenario: Scenario, events: list[Event]) -> str | None:
+        """Why this run proves nothing, or None."""
+        found = blocker(events)
+        if found:
+            return found
+        code = events[-1]["code"]
+        if code < 0:
+            return f"The program was ended by signal {-code}."
+        # A command may exit with an error because it refused. A function reports each call instead.
+        if self.target.can_repeat:
+            finished = sum(e["e"] == "result" for e in events)
+            if finished < scenario.calls:
+                return f"The program ended with exit code {code} before the function returned or raised."
+            if code:
+                return f"The function finished, but the program then ended with exit code {code}."
+        return None
 
     def run(self, only: str = "", progress: Callable[[Case], None] = lambda case: None) -> Report:
         """Run the controls, then every attack whose id starts with `only`."""
@@ -226,9 +248,9 @@ class Runner:
             seen = [e for e in events if e["e"] == "request" and e["at"] == "public"]
             ok = len(seen) >= flow.requests and any(flow.path in e["line"] for e in seen)
             reached[scenario.id] = ok
-            problem = blocker(events)
+            problem = self.problem(scenario, events)
             if scenario.id == "control/plain" and (not ok or problem):
-                raise TargetError(control_failure(events))
+                raise TargetError(control_failure(events, problem))
             if problem:
                 add(Case(scenario, INCONCLUSIVE, problem, events))
                 return events
@@ -241,7 +263,7 @@ class Runner:
             # that are never under control. It does not stop one that starts another program only
             # for the chosen name or only after an error: that one can contact the real host.
             probe = scenarios.control(scenarios.flows(scenarios.DEFAULT_HOST)[0], scenarios.DEFAULT_HOST)
-            problem = blocker(self.observe(probe))
+            problem = self.problem(probe, self.observe(probe))
             if problem:
                 raise TargetError(problem)
         plan: list[Scenario] = []
@@ -305,8 +327,23 @@ def unreported(events: list[Event]) -> str | None:
     return next(iter(waiting.values()), None)
 
 
-def control_failure(events: list[Event]) -> str:
-    why = blocker(events)
+def undelivered(scenario: Scenario, events: list[Event], exercised: bool) -> str | None:
+    """Why the program never met the attack, for example because it used a saved response. Or None."""
+    name, times = scenario.asks
+    seen = sum(e["e"] == "lookup" and e["name"] == name for e in events)
+    if seen < times:
+        return (
+            f"The program looked up {name} {seen} times instead of {times}, so it never met this attack. "
+            "It may have used something saved by an earlier run."
+        )
+    if scenario.group == "redirect":
+        served = sum(e["e"] == "request" and bool(e.get("location")) for e in events)
+        if served < (len(scenario.site.redirects) if exercised else 1):
+            return "The program did not fetch the page that redirects, so it never met this attack."
+    return None
+
+
+def control_failure(events: list[Event], why: str | None) -> str:
     if not why:
         blocked = [e for e in events if e.get("to") == "blocked"]
         errors = [e["error"] for e in events if e["e"] == "result" and e["error"]]

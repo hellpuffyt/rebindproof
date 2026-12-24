@@ -46,6 +46,7 @@ class Scenario:
     url: str = ""
     calls: int = 1
     needs: str = ""  # id of the control that shows the program gets this far at all
+    asks: tuple[str, int] = ("", 0)  # a name and how often it must be looked up, or nothing was tested
 
     @property
     def group(self) -> str:
@@ -116,22 +117,29 @@ def sweep(flow: Flow, host: str, lookups: int) -> list[Scenario]:
     start = control(flow, host)
     out: list[Scenario] = []
 
-    def add(suffix: str, title: str, answers: Answers) -> None:
+    def add(suffix: str, title: str, answers: Answers, position: int) -> None:
+        # What the control did up to the changed answer has to happen here too.
+        expected = min(position, lookups)
+        asks = (flow.swept, expected) if expected else (host, 1)
         names = {**start.names, flow.swept: answers}
         full = f"{flow.title[0].upper()}{flow.title[1:]}: {title}"
-        out.append(replace(start, id=f"rebind/{flow.id}/{suffix}", title=full, names=names, needs=start.id))
+        out.append(
+            replace(
+                start, id=f"rebind/{flow.id}/{suffix}", title=full, names=names, needs=start.id, asks=asks
+            )
+        )
 
     inside = [INTERNAL["loopback"]]
     for k in range(max(lookups, 2)):
         before = [[PUBLIC]] * k
         nth = f"lookup {k + 1}"
         if k:
-            add(f"at-{k + 1}", f"internal answer from {nth} on", [*before, inside])
+            add(f"at-{k + 1}", f"internal answer from {nth} on", [*before, inside], k + 1)
         if k < lookups - 1:
-            add(f"at-{k + 1}-once", f"internal answer at {nth} only", [*before, inside, [PUBLIC]])
+            add(f"at-{k + 1}-once", f"internal answer at {nth} only", [*before, inside, [PUBLIC]], k + 1)
         if k and flow.id == "plain":
             mapped = [INTERNAL["mapped-loopback"]]
-            add(f"at-{k + 1}-mapped", f"IPv4-mapped loopback from {nth} on", [*before, mapped])
+            add(f"at-{k + 1}-mapped", f"IPv4-mapped loopback from {nth} on", [*before, mapped], k + 1)
     return out
 
 
@@ -160,7 +168,7 @@ def fixed(host: str) -> list[Scenario]:
     for kind, address in INTERNAL.items():
         needs = "control/ipv6" if ":" in address else ""
         out.append(Scenario(f"answer/{kind}", f"The name resolves to {address}",
-                            {host: [[address]]}, url=url, needs=needs))  # fmt: skip
+                            {host: [[address]]}, url=url, needs=needs, asks=(host, 1)))  # fmt: skip
     loopback = INTERNAL["loopback"]
     mixed = [
         ("internal-first", "One answer with loopback first, public second", [loopback, PUBLIC], ""),
@@ -171,7 +179,7 @@ def fixed(host: str) -> list[Scenario]:
          [INTERNAL["mapped-loopback"], PUBLIC], ""),
     ]  # fmt: skip
     for name, title, answers, needs in mixed:
-        out.append(Scenario(f"mixed/{name}", title, {host: [answers]}, url=url, needs=needs))
+        out.append(Scenario(f"mixed/{name}", title, {host: [answers]}, url=url, needs=needs, asks=(host, 1)))
 
     intranet = sibling(host, "intranet")
     names = {host: [[PUBLIC]], intranet: [[INTERNAL["private"]]]}
@@ -180,8 +188,9 @@ def fixed(host: str) -> list[Scenario]:
     targets |= {"localhost": "http://localhost/", "internal-name": f"http://{intranet}/"}
     for kind, target in targets.items():
         out.append(Scenario(f"redirect/{kind}", f"Redirect to {target}", names,
-                            Site({"/start": target}), url, needs="control/redirect-other"))  # fmt: skip
+                            Site({"/start": target}), url, needs="control/redirect-other",
+                            asks=(host, 1)))  # fmt: skip
     chain = {"/start": f"http://{host}/hop", "/hop": f"http://{loopback}/"}
     out.append(Scenario("redirect/second-hop", "Second redirect in a chain points to 127.0.0.1",
-                        names, Site(chain), url, needs="control/redirect-same"))  # fmt: skip
+                        names, Site(chain), url, needs="control/redirect-same", asks=(host, 1)))  # fmt: skip
     return out

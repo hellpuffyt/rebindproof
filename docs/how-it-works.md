@@ -59,8 +59,12 @@ In this order:
 
 - The canary received bytes: `LEAK`.
 - The injected code did not report itself, a program was started that did not report itself, or the
-  program ran out of time: `???`. This also applies to controls.
+  program ran out of time: `???`. The same if it was ended by a signal, or if a function did not return or
+  raise in every call, or the program around it exited with an error. This also applies to controls.
 - The canary accepted a connection and received nothing: `CONN`.
+- The program never met the attack: `???`. It has to look up the name as often as the control did, up to the
+  changed answer, and to fetch the page that redirects. A program that reuses a response saved by an
+  earlier run does neither.
 - Otherwise `held`, or `n/a` when the control for this flow failed.
 
 ## The cause

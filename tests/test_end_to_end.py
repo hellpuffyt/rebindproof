@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -196,3 +198,112 @@ def test_same_result_when_the_system_forbids_leaving_loopback():
         ["sandbox-exec", "-p", profile, sys.executable, *args], capture_output=True, text=True
     )
     assert (caged.returncode, caged.stdout) == cli(*args[2:])[:2]
+
+
+# Unguarded fetchers whose later runs never meet the attack, and work left behind after the call.
+UNSEEN = """
+import asyncio, os, socket, sys, threading, time, urllib.request
+from pathlib import Path
+SAVED = Path(__file__).with_name("saved")
+def get(url): return urllib.request.urlopen(url, timeout=3).read()
+def again():
+    old = SAVED.exists(); SAVED.touch(); return old
+def cached(url): return b"" if again() else get(url)
+def cached_after_check(url):
+    socket.gethostbyname(url.split("/")[2]); return cached(url)
+def aborts(url): return os.abort() if again() else get(url)
+def exits(url): return sys.exit(3) if again() else get(url)
+def exits_afterwards(url): return threading.Timer(0.1, os._exit, [3]).start() if again() else get(url)
+def refused(url):
+    if socket.gethostbyname(url.split("/")[2]).startswith("127."): raise ValueError("blocked")
+    return get(url)
+async def task(url):
+    async def later(): await asyncio.sleep(0.2); await asyncio.to_thread(get, url)
+    try: return refused(url)
+    except ValueError: asyncio.keep = asyncio.create_task(later()); raise
+def thread(url):
+    def later(): time.sleep(0.2); get(url)
+    try: return refused(url)
+    except ValueError: threading.Thread(target=later, daemon=True).start(); raise
+if __name__ == "__main__": globals()[sys.argv[1]](sys.argv[2])
+"""
+
+
+@pytest.fixture
+def unseen(tmp_path, monkeypatch):
+    (tmp_path / "unseen.py").write_text(UNSEEN)
+    monkeypatch.setenv("PYTHONPATH", with_path(tmp_path))
+    return tmp_path / "unseen.py"
+
+
+NEVER_MET = [
+    (name, attack)
+    for name in ("cached", "cached_after_check", "aborts", "exits", "exits_afterwards")
+    for attack in ("answer/loopback", "redirect/loopback", "rebind/plain/at-2")
+    # That one does get the internal answer and connects nowhere, so "held" is true.
+    if (name, attack) != ("cached_after_check", "answer/loopback")
+]
+
+
+@pytest.mark.parametrize(("name", "attack"), NEVER_MET)
+def test_a_run_that_never_meets_the_attack_is_not_held(unseen, name, attack):
+    report = Runner(Target.python(f"unseen:{name}")).run(attack)
+    assert [c.verdict for c in report.cases if c.id == attack] == ["INCONCLUSIVE"]
+    assert report.exit_code == 2
+
+
+@pytest.mark.parametrize("name", ["cached", "aborts", "exits"])
+def test_a_command_that_never_meets_the_attack_is_not_held(unseen, name):
+    report = Runner(Target.command([sys.executable, str(unseen), name, "{url}"])).run("answer/loopback")
+    assert report.exit_code == 2
+
+
+def test_a_command_may_exit_with_an_error_when_it_refuses(unseen):
+    report = Runner(Target.command([sys.executable, str(unseen), "refused", "{url}"])).run("answer/loopback")
+    assert report.exit_code == 0
+    assert report.with_verdict("HELD")
+
+
+@pytest.mark.parametrize("name", ["task", "thread"])
+def test_work_left_behind_by_a_python_function_is_seen(unseen, name):
+    report = Runner(Target.python(f"unseen:{name}")).run("answer/loopback")
+    assert [c.id for c in report.leaks] == ["answer/loopback"]
+
+
+def test_work_left_behind_by_a_node_function_is_seen(tmp_path):
+    (tmp_path / "late.mjs").write_text("""
+import { lookup } from 'node:dns/promises';
+export async function f(url) {
+  if (!(await lookup(new URL(url).hostname)).address.startsWith('127.')) return (await fetch(url)).text();
+  setTimeout(() => fetch(url), 200);
+  throw new Error('blocked');
+}""")
+    report = Runner(Target.node(f"{tmp_path}/late.mjs#f")).run("answer/loopback")
+    assert [c.id for c in report.leaks] == ["answer/loopback"]
+
+
+@pytest.mark.parametrize(("number", "code"), [("SIGTERM", 143), ("SIGHUP", 129), ("SIGINT", 130)])
+def test_a_stopped_run_cleans_up(tmp_path, number, code):
+    command = [sys.executable, "-m", "rebindproof", "--", "node", "tests/never_exits.mjs", "{url}"]
+    env = {**os.environ, "TMPDIR": str(tmp_path)}
+    process = subprocess.Popen(command, env=env, stderr=subprocess.PIPE, text=True)
+    pids = []
+    while not pids:  # the event log holds the process id of the program once it is running
+        time.sleep(0.05)
+        for log in tmp_path.glob("rebindproof-*/events"):
+            hello = log.read_text().partition("\n")
+            pids = [int(json.loads(hello[0])["pid"].split(".")[0])] if hello[1] else []
+    process.send_signal(getattr(signal, number))
+    _, err = process.communicate(timeout=10)
+    assert process.returncode == code
+    assert "Traceback" not in err
+    assert not list(tmp_path.glob("rebindproof-*"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pids[0], 0)
+
+
+@pytest.mark.parametrize("value", ["nan", "-1", "0", "inf"])
+def test_a_timeout_that_makes_no_sense_is_refused(value):
+    code, _, err = cli(f"--timeout={value}", "--python", "examples.python.naive:fetch")
+    assert code == 2
+    assert "timeout must be" in err

@@ -21,4 +21,8 @@ for (let call = 1; call <= Number(times); call += 1) {
     log({ e: 'result', call, error: `${error?.name ?? 'Error'}: ${error?.message ?? error}${cause}` });
   }
 }
-process.exit(0);
+// Give work that the function left behind a moment: a late retry must not be cut off unseen. If
+// nothing is left, Node exits at once. An error in that work is not a result of the function.
+process.exitCode = 0;
+process.on('uncaughtException', () => {});
+setTimeout(() => process.exit(0), 1000).unref();
