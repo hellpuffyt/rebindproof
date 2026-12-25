@@ -18,7 +18,7 @@ Does the sweep find mistakes that simpler tests miss, and does it raise false al
 python bench/run.py
 ```
 
-This takes about three minutes. `--write` updates [results.json](../bench/results.json) and
+This takes a few minutes. `--write` updates [results.json](../bench/results.json) and
 [the table per guard](benchmark-results.md).
 
 ## Result

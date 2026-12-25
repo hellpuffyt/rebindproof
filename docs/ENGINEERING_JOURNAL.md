@@ -138,9 +138,10 @@ reproduced: the second full run passed, and so did three repetitions of that tes
 
 After the starts of other programs were added to the log, `tests/test_inject.py` (47 tests) was run again on macOS:
 with Node 24 and Python 3.10, 3.11, 3.12, 3.14 and 3.15, and with Python 3.12 and Node 22 and 26. All passed.
-The full suite of 122 tests passed on macOS (Python 3.12, Node 24). In an Alpine 3.20 container without a
-network (Python 3.12, Node 20), 121 passed and the macOS sandbox test was skipped. That includes the test that a
-stream socket cannot connect through `sendto` or `sendmsg`, which uses `MSG_FASTOPEN` on Linux.
+
+After the rules for runs that prove nothing were added, the full suite of 150 tests was run in parts. All passed on
+macOS (Python 3.12, Node 24). In an Alpine 3.20 container without a network (Python 3.12, Node 20), 149 passed and the macOS sandbox test was skipped. That includes the test
+that a stream socket cannot connect through `sendto` or `sendmsg`, which uses `MSG_FASTOPEN` on Linux.
 
 ## 10. Benchmark
 
@@ -149,5 +150,6 @@ purpose. That they are real mistakes was checked: with a third call, with the ag
 by looking at the connection attempt to the NAT64 address. Limits of this comparison are in
 [benchmark.md](benchmark.md).
 
-The benchmark was repeated in four parts after the starts of other programs were added to the log. All 28 rows
-were the same as in [results.json](../bench/results.json).
+The benchmark was repeated in parts after the starts of other programs were added to the log, and again after
+the rules for runs that prove nothing. Both times all 28 rows were the same as in
+[results.json](../bench/results.json).

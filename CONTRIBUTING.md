@@ -18,7 +18,7 @@ ruff check . && ruff format --check . && mypy && npm run check
 pytest
 ```
 
-The full test suite takes one to two minutes. `pytest tests/test_inject.py tests/test_model.py`
+The full test suite takes a few minutes. `pytest tests/test_inject.py tests/test_model.py`
 takes a few seconds and covers the injected code.
 
 ## Rules
