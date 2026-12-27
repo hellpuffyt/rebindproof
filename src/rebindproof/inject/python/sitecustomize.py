@@ -319,6 +319,10 @@ def install(config):  # one closure keeps the originals out of the program's rea
             setattr(os, function, recorded(getattr(os, function), lambda args: args[0], lambda args: args[1]))
     os.execv, os.execve = replacing(os.execv), replacing(os.execve)
     os.system = system
+    posix = sys.modules["posix"]  # os copies its functions from there
+    for function in ("posix_spawn", "posix_spawnp", "execv", "execve", "system"):
+        if hasattr(posix, function):
+            setattr(posix, function, getattr(os, function))
 
     for module in UNCONTROLLED:
         sys.modules[module] = None  # makes "import" raise ModuleNotFoundError

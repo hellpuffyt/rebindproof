@@ -306,7 +306,14 @@ export async function f(url) {
 def test_a_stopped_run_cleans_up(tmp_path, number, code):
     command = [sys.executable, "-m", "rebindproof", "--", "node", "tests/never_exits.mjs", "{url}"]
     env = {**os.environ, "TMPDIR": str(tmp_path)}
-    process = subprocess.Popen(command, env=env, stderr=subprocess.PIPE, text=True)
+    process = subprocess.Popen(
+        command,
+        env=env,
+        stderr=subprocess.PIPE,
+        text=True,
+        # A test run in the background may inherit ignored signals.
+        preexec_fn=lambda: signal.signal(getattr(signal, number), signal.SIG_DFL),
+    )
     pids = []
     while not pids:  # the event log holds the process id of the program once it is running
         time.sleep(0.05)

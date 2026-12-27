@@ -139,7 +139,8 @@ standard library.
   reported as `held`.
 - **Work left in the background** gets one second after your function returns. What it does later is cut
   off and not seen. In Node, a timer with `unref()` does not keep the program running, so its work is
-  missed if nothing else does. An async Python function always takes that extra second in each run. A command gets no extra time, and its child processes are stopped when it ends.
+  missed if nothing else does. An async Python function always takes that extra second in each run, so a full test of one took about a
+  minute, against 3 to 13 seconds for similar synchronous functions. A command gets no extra time, and its child processes are stopped when it ends.
 - **A command that fails** for another reason, after it looked up the name, looks the same as one that refused. For
   the `url/` attacks not even a lookup is expected. Test a function if you can: there, a crash or an early
   exit ends as inconclusive. An exception that has nothing to do with the address, for example a
@@ -306,7 +307,7 @@ pip install -e '.[dev]'
 pytest
 ```
 
-200 tests: the model, the injected code in real Python and Node processes, and whole guards through
+206 tests: the model, the injected code in real Python and Node processes, and whole guards through
 the command line. One of them repeats a full run inside the macOS sandbox with all non-loopback
 traffic forbidden and expects the same output. See [CONTRIBUTING.md](CONTRIBUTING.md) for lint
 and type checks, and the [journal](docs/ENGINEERING_JOURNAL.md) for the versions that were run.

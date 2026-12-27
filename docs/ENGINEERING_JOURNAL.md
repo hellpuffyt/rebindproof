@@ -97,9 +97,12 @@ total, one per target.
   The first fix accepted any shell with a reporting child, also one that ran a script file with other programs
   in it. The second checked only shells started as `sh -c TEXT`, so `bash -c "curl ...; exec python ..."` still
   passed, and a failed start erased the mark. The rule is now the other way round: only a program named like
-  Python or Node, or an `sh -c` line that was checked, can count as controlled.
+  Python or Node, or an `sh -c` line that was checked, can count as controlled. The approval of such a line first
+  belonged to the process id. On macOS the shell becomes Python under the same id, so when that Python replaced
+  itself with bash, bash was approved too. It now belongs to one start.
 - **Two forms of a lookup were answered wrongly.** `AI_V4MAPPED` was ignored, and a name with full-width letters was
-  not found, although Python and Node turn them into plain letters.
+  not found, although Python and Node turn them into plain letters. Later the same was found for `resolveAny` in
+  Node, which always answered "no data".
 - **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
   connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
   the scripted answer but then resolved again by the system.

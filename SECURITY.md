@@ -62,7 +62,8 @@ passes that first run, and the program can then contact the real host. Prefer a 
 - What the command you name yourself does before it replaces itself with Python or Node, if it is a shell script.
 - What a program does that is named like Python or Node but is a wrapper, for example a shell script named
   `python` that runs something else first. Programs are recognised by file name.
-- Programs started by another program that is itself not under control. That run is inconclusive anyway.
+- Programs started by another program that is itself not under control. That run is inconclusive anyway, except
+  when that program is Python or Node (for example `python -I`) and replaces itself with a controlled one.
 
 For code that does any of this, use a container without a network.
 

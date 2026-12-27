@@ -369,6 +369,14 @@ subprocess.run([sys.argv[0] + ".sh"])""",
 pid = os.fork()
 if not pid: os.execl("/bin/sh", "sh", "-c", two)
 os.waitpid(pid, 0)""",
+    "posix.system": "import posix; posix.system('true')",
+    "posix.execv": "import posix; posix.execv('/bin/sh', ['sh', '-c', two])",
+    "two in bash, in place of a checked child": """
+open(sys.argv[0] + ".py", "w").write(f"import os; os.execl('/bin/bash', 'bash', '-c', {two!r})")
+subprocess.run(f"{sys.executable} {sys.argv[0]}.py", shell=True)""",
+    "two in sh, in place of a checked child": """
+open(sys.argv[0] + ".py", "w").write(f"import os; os.execl('/bin/sh', 'sh', '-c', {two!r})")
+subprocess.run(f"{sys.executable} {sys.argv[0]}.py", shell=True)""",
     "two in execl": "os.execl('/bin/sh', 'sh', '-c', two)",
     "isolated in a shell": "os.system(f'{sys.executable} -I -c pass')",
     "before a good child": "os.system(f'true; {sys.executable} -c pass')",
@@ -487,6 +495,33 @@ def test_a_shell_that_waits_counts_through_its_child():
     assert seen(None) == ["sh", "sh"]  # the parent of 3 is not a shell
     assert seen(2, "curl x; python x") == ["sh", "sh"]
     assert seen(2, None) == ["sh", "sh"]  # a script file or other options: what it runs is not known
+
+
+def test_a_checked_shell_line_approves_one_start_only():
+    """What sh does on macOS: it becomes Python as process 2, which can become another program later."""
+
+    def seen(program, **command):
+        first = {"e": "start", "pid": 1, "child": 2, "program": "sh", "command": "python x"}
+        later = {"e": "start", "pid": 2, "child": 2, "program": program, **command}
+        hello = {"e": "hello", "pid": 2, "shell": None}
+        main = {"e": "hello", "pid": 1, "shell": None}
+        return unreported([main, first, hello, later, hello, {"e": "exit", "pid": 1}])
+
+    assert seen("python3") is None
+    assert seen("sh", command="python y") is None
+    assert seen("sh", command="curl x; exec python y") == "sh"
+    assert seen("bash") == "bash"
+
+
+def test_node_resolve_any_gives_every_address(tmp_path):
+    code = f"""
+import dns from 'node:dns';
+const names = (records) => records.map((r) => `${{r.type}} ${{r.address}}`);
+console.log(JSON.stringify([names(await dns.promises.resolveAny('{DEFAULT_HOST}')),
+  names(await dns.promises.resolve('{DEFAULT_HOST}', 'ANY')),
+  await dns.promises.resolveAny('no.test').catch((e) => e.code)]));"""
+    out = run(tmp_path, "node", code, [[PUBLIC, PUBLIC_6], ["127.0.0.1"]])[2]
+    assert json.loads(out) == [[f"A {PUBLIC}", f"AAAA {PUBLIC_6}"], ["A 127.0.0.1"], "ENOTFOUND"]
 
 
 def test_a_launcher_that_keeps_running_is_inconclusive(tmp_path):

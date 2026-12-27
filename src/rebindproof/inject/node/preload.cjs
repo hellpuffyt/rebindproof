@@ -208,6 +208,10 @@ function install(config) {
   const resolveNow = reported('dns.resolve', (name, type, options, api) => {
     const syscall = `query${type[0]}${type.slice(1).toLowerCase()}`;
     const known = clean(name) in config.names;
+    if (type === 'ANY' && known) {
+      const all = answer(clean(name), 'any', api);
+      return all.map((address) => ({ type: address.includes(':') ? 'AAAA' : 'A', address, ttl: 0 }));
+    }
     if (type !== 'A' && type !== 'AAAA') {
       throw dnsError(syscall, known ? 'ENODATA' : 'ENOTFOUND', name);
     }

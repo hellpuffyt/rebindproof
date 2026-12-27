@@ -338,7 +338,8 @@ def unreported(events: list[Event]) -> str | None:
         replaced = child == process(start)  # exec: this process has to report again
         reports = any(process(hello) == child and (not replaced or n > at) for n, hello in hellos)
         # Another program can start Python or Node after it did something else, so a report is not enough.
-        named = RUNTIME.fullmatch(start["program"]) or child in checked
+        # The approval is for this one start: the same process can replace itself with something else later.
+        named = RUNTIME.fullmatch(start["program"]) or one_command(start.get("command", ""))
         if not named or not (reports or child in waited):
             return str(start["program"])
     known = {command} | {start["child"] for _, start in starts}
