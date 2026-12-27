@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
-const { fileURLToPath } = require('node:url');
+const { domainToASCII, fileURLToPath } = require('node:url');
 const util = require('node:util');
 const workers = require('node:worker_threads');
 
@@ -140,7 +140,10 @@ function install(config) {
   }
 
   /** @param {unknown} host */
-  const clean = (host) => String(host).toLowerCase().replace(/\.$/, '');
+  const clean = (host) => {
+    const name = String(host); // Node converts other letters too: full-width ones become plain ones
+    return (/^[\0-\x7f]*$/.test(name) ? name : domainToASCII(name)).toLowerCase().replace(/\.$/, '');
+  };
 
   /** @param {string} syscall @param {string} code @param {string} hostname */
   const dnsError = (syscall, code, hostname) =>
@@ -163,9 +166,14 @@ function install(config) {
   const lookupNow = reported('dns.lookup', (host, options, api) => {
     const o = typeof options === 'number' ? { family: options } : options || {};
     const family = Number(String(o.family || 0).replace('IPv', ''));
-    let found = answer(clean(host), family === 4 ? 'A' : family === 6 ? 'AAAA' : 'any', api).map(
-      (address) => ({ address, family: net.isIP(address) }),
-    );
+    const mapped = family === 6 && o.hints & dns.V4MAPPED;
+    let addresses = answer(clean(host), family === 4 ? 'A' : family === 6 && !mapped ? 'AAAA' : 'any', api);
+    if (mapped) {
+      const v6 = addresses.filter((a) => a.includes(':'));
+      const v4 = addresses.filter((a) => !a.includes(':')).map((a) => `::ffff:${a}`);
+      addresses = o.hints & dns.ALL || !v6.length ? [...v6, ...v4] : v6;
+    }
+    let found = addresses.map((address) => ({ address, family: net.isIP(address) }));
     const order = o.order || (o.verbatim === false ? 'ipv4first' : dns.getDefaultResultOrder());
     const first = order === 'ipv4first' ? 4 : order === 'ipv6first' ? 6 : 0;
     if (first) {
@@ -331,7 +339,7 @@ function install(config) {
   if (proc.execve) {
     const realExecve = proc.execve;
     proc.execve = function execve(/** @type {string} */ file, /** @type {any[]} */ ...rest) {
-      started(file, process.pid);
+      started(file, process.pid, rest[0]);
       return realExecve.call(process, file, ...rest);
     };
   }

@@ -86,7 +86,8 @@ total, one per target.
   changed answer, and to fetch the page that redirects.
 - **Late work was cut off.** A retry that started after the function had returned was stopped with the
   program and not seen. Such work now gets one second. The first version waited only for asyncio tasks and
-  missed `loop.call_later`; it now also waits for timers that are due within that second.
+  missed `loop.call_later`; the second also missed callbacks from other threads. The event loop now always
+  runs for the full second.
 - **An error in the injected code looked like a refusal.** A host name given as bytes was decoded with
   `decode("idna", "replace")`, which Python's idna codec rejects. `httpx.AsyncClient` passes names that way and
   could not be tested, and a guard that hid the error was reported as held. Unexpected errors in the injected
@@ -94,7 +95,11 @@ total, one per target.
 - **Shells differ.** On Debian, `/bin/sh` is dash, which waits for its command instead of being replaced by it.
   A controlled child behind it was reported as uncontrolled. The tests had only been run on macOS and Alpine.
   The first fix accepted any shell with a reporting child, also one that ran a script file with other programs
-  in it. Now the command line of that same shell must have been checked.
+  in it. The second checked only shells started as `sh -c TEXT`, so `bash -c "curl ...; exec python ..."` still
+  passed, and a failed start erased the mark. The rule is now the other way round: only a program named like
+  Python or Node, or an `sh -c` line that was checked, can count as controlled.
+- **Two forms of a lookup were answered wrongly.** `AI_V4MAPPED` was ignored, and a name with full-width letters was
+  not found, although Python and Node turn them into plain letters.
 - **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
   connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
   the scripted answer but then resolved again by the system.

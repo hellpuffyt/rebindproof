@@ -39,7 +39,8 @@ FIX = {
 
 
 def same(a: str, b: str) -> bool:
-    return ipaddress.ip_address(a.split("%")[0]) == ipaddress.ip_address(b.split("%")[0])
+    first, second = (ipaddress.ip_address(x.split("%")[0]) for x in (a, b))
+    return (getattr(first, "ipv4_mapped", None) or first) == (getattr(second, "ipv4_mapped", None) or second)
 
 
 def is_public(address: str) -> bool:

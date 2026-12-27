@@ -94,6 +94,8 @@ def install(config):  # one closure keeps the originals out of the program's rea
     def clean(host):
         if isinstance(host, (bytes, bytearray)):
             host = bytes(host).decode("utf-8", "replace")
+        elif not host.isascii():
+            host = host.encode("idna").decode()  # as Python does: full-width letters become plain ones
         return host.lower().rstrip(".")
 
     def packed(host):
@@ -146,8 +148,14 @@ def install(config):  # one closure keeps the originals out of the program's rea
         if flags & socket.AI_NUMERICHOST:
             raise not_found()
         record = {socket.AF_INET: "A", socket.AF_INET6: "AAAA"}.get(family, "any")
+        mapped = record == "AAAA" and flags & socket.AI_V4MAPPED
+        addresses = answer(clean(host), "any" if mapped else record, "getaddrinfo")
+        if mapped:
+            v6 = [a for a in addresses if ":" in a]
+            v4 = ["::ffff:" + a for a in addresses if ":" not in a]
+            addresses = v6 + v4 if flags & socket.AI_ALL else v6 or v4
         found = []
-        for address in answer(clean(host), record, "getaddrinfo"):
+        for address in addresses:
             found += real_getaddrinfo(address, port, 0, type, proto, socket.AI_NUMERICHOST)
         if not found:
             raise not_found()
@@ -272,7 +280,7 @@ def install(config):  # one closure keeps the originals out of the program's rea
         def execute(path, *args):
             if not isinstance(path, int) and not os.path.exists(path):
                 return real(path, *args)  # raises; execvp tries every folder of PATH this way
-            started(path, os.getpid())
+            started(path, os.getpid(), args[0] if args else ())
             try:
                 return real(path, *args)
             finally:  # only reached when nothing was started
@@ -301,7 +309,7 @@ def install(config):  # one closure keeps the originals out of the program's rea
     def system(command):
         return os.waitpid(os.posix_spawn("/bin/sh", ["sh", "-c", command], os.environ), 0)[1]
 
-    fork_exec = recorded(_posixsubprocess.fork_exec, lambda args: args[0][0], lambda args: args[0])
+    fork_exec = recorded(_posixsubprocess.fork_exec, lambda args: args[1][0], lambda args: args[0])
     _posixsubprocess.fork_exec = fork_exec  # multiprocessing calls this one
     if hasattr(subprocess, "_fork_exec"):
         subprocess._fork_exec = fork_exec

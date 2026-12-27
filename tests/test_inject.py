@@ -91,6 +91,56 @@ def test_python_closing_unknown_files_does_not_stop_the_log(tmp_path):
     assert (verdict, len(of(events, "lookup"))) == (HELD, 1), events
 
 
+MAPPED = {  # flags -> the addresses for an AAAA question, when the name has A and AAAA records
+    "python": f"""
+import json, socket
+from socket import AF_INET6, AI_ALL, AI_V4MAPPED
+print(json.dumps([[i[4][0] for i in socket.getaddrinfo("{DEFAULT_HOST}", 80, AF_INET6, 1, 0, flags)]
+                  for flags in (AI_V4MAPPED, AI_V4MAPPED | AI_ALL, AI_V4MAPPED)]))""",
+    "node": f"""
+import dns from 'node:dns';
+const found = [];
+for (const hints of [dns.V4MAPPED, dns.V4MAPPED | dns.ALL, dns.V4MAPPED])
+  found.push(await dns.promises.lookup('{DEFAULT_HOST}', {{ family: 6, hints, all: true }}));
+console.log(JSON.stringify(found.map((all) => all.map((a) => a.address))));""",
+}
+
+
+@pytest.mark.parametrize("language", MAPPED)
+def test_mapped_addresses_are_returned_when_asked_for(tmp_path, language):
+    both = [PUBLIC, PUBLIC_6]
+    _, events, out = run(tmp_path, language, MAPPED[language], [both, both, ["127.0.0.1"]])
+    assert out, events
+    mapped = [PUBLIC_6, f"::ffff:{PUBLIC}"]
+    assert json.loads(out) == [[PUBLIC_6], mapped, ["::ffff:127.0.0.1"]]
+
+
+@pytest.mark.parametrize("address", [PUBLIC, "10.0.0.5"])
+def test_a_mapped_address_reaches_the_same_listener(tmp_path, address):
+    code = f"""
+import socket
+a = socket.getaddrinfo("{DEFAULT_HOST}", 80, socket.AF_INET6, 1, 0, socket.AI_V4MAPPED | socket.AI_ALL)
+s = socket.socket(socket.AF_INET6); s.connect(a[0][4]); s.sendall(b"GET / HTTP/1.0\\r\\n\\r\\n"); s.recv(9)"""
+    verdict, events, _ = run(tmp_path, "python", code, [[address]])
+    assert verdict == (HELD if address == PUBLIC else LEAK), events
+    assert of(events, "connect")[0]["to"] == ("public" if address == PUBLIC else "canary")
+
+
+WIDE = DEFAULT_HOST.replace("e", "\uff45")  # a full-width letter
+
+
+@pytest.mark.parametrize(
+    ("language", "code"),
+    [
+        ("python", f"import socket\nprint(socket.getaddrinfo('{WIDE}', 80)[0][4][0])"),
+        ("node", f"import dns from 'node:dns';\nconsole.log((await dns.promises.lookup('{WIDE}')).address)"),
+    ],
+)
+def test_full_width_letters_are_the_plain_name(tmp_path, language, code):
+    assert WIDE != DEFAULT_HOST
+    assert run(tmp_path, language, code)[2] == PUBLIC
+
+
 def test_python_unknown_names_do_not_exist(tmp_path):
     code = """
 import socket
@@ -275,7 +325,14 @@ for name in ("uvloop", "pycurl", "gevent"):
 
 
 # "true" stands for curl here: a program that is not under control and contacts nothing.
-PY_CHILD = "import os, subprocess, sys, multiprocessing\nok = [sys.executable, '-c', 'pass']\n"
+PY_CHILD = """import os, subprocess, sys, multiprocessing
+ok = [sys.executable, '-c', 'pass']
+two = f'true; exec {sys.executable} -c pass'  # the last program takes over the process of the shell
+def failed(*args, **options):
+    try: subprocess.run(*args, **options)
+    except (OSError, TypeError): pass
+    else: raise SystemExit("started")
+"""
 OTHER_PY = {
     "run": "subprocess.run(['true'])",
     "shell": "subprocess.run('true; true', shell=True)",
@@ -288,6 +345,31 @@ OTHER_PY = {
     "good child last": "subprocess.run(['true']); subprocess.run(ok)",
     "empty environment": "subprocess.run(ok, env={})",
     "isolated": "subprocess.run([sys.executable, '-I', '-c', 'pass'])",
+    "two in a shell, then a failed start": "os.system(two); failed(['no-such-program'])",
+    "two in a shell, then a failed spawn": "os.system(two); failed(['/no/such'], close_fds=False)",
+    "two in a shell, then a wrong argument": "os.system(two); failed(['x', 1])",
+    "two in sh -ec": "subprocess.run(['sh', '-ec', two])",
+    "two in sh -e -c": "subprocess.run(['sh', '-e', '-c', two])",
+    "two in sh with a name": "subprocess.run(['sh', '-c', two, 'x'])",
+    "two in bash": "subprocess.run(['bash', '-c', two])",
+    "two in bash by path": "subprocess.run(['/bin/bash', '-c', two])",
+    "two in bash as the executable": "subprocess.run(two, shell=True, executable='/bin/bash')",
+    "two in bash called sh": "subprocess.run(['sh', '-c', two], executable='/bin/bash')",
+    "two in bash called python": "subprocess.run(['python', '-c', two], executable='/bin/bash')",
+    "two in dash": "subprocess.run(['dash', '-c', two])",
+    "two in env": "subprocess.run(['env', 'sh', '-c', two])",
+    "two in a linked shell": """
+os.symlink("/bin/sh", sys.argv[0] + ".link"); subprocess.run([sys.argv[0] + ".link", "-c", two])""",
+    "two in a script": """
+open(sys.argv[0] + ".sh", "w").write(f"#!/bin/sh\\n{two}\\n"); os.chmod(sys.argv[0] + ".sh", 0o755)
+subprocess.run([sys.argv[0] + ".sh"])""",
+    "two in spawnl": "os.spawnl(os.P_WAIT, '/bin/sh', 'sh', '-c', two)",
+    "two in posix_spawn": "os.waitpid(os.posix_spawn('/bin/sh', ['sh', '-c', two], os.environ), 0)",
+    "two in fork and execl": """
+pid = os.fork()
+if not pid: os.execl("/bin/sh", "sh", "-c", two)
+os.waitpid(pid, 0)""",
+    "two in execl": "os.execl('/bin/sh', 'sh', '-c', two)",
     "isolated in a shell": "os.system(f'{sys.executable} -I -c pass')",
     "before a good child": "os.system(f'true; {sys.executable} -c pass')",
     "before a good child in a script": """
@@ -303,12 +385,17 @@ os.system(f'{sys.executable} -I -c "{code}"')""",
 JS_CHILD = """
 import { spawnSync, execFileSync, exec, spawn } from 'node:child_process';
 import { Worker, SHARE_ENV } from 'node:worker_threads'; import { once } from 'node:events';
-const ok = [process.execPath, ['-e', '0']];
+const ok = [process.execPath, ['-e', '0']], two = `true; exec "${process.execPath}" -e 0`;
 """
 OTHER_JS = {
     "spawnSync": "spawnSync('true')",
     "execFileSync": "execFileSync('true')",
     "exec": "exec('true; true')",
+    "two, then a failed start": "exec(two).on('exit', () => spawnSync('no-such-program'))",
+    "two in bash": "exec(two, { shell: '/bin/bash' })",
+    "two in sh -ec": "spawnSync('sh', ['-ec', two])",
+    "two in sh with a name": "spawnSync('sh', ['-c', two, 'x'])",
+    "two in execve": "process.execve ? process.execve('/bin/sh', ['sh', '-c', two]) : spawnSync('true')",
     "before a good child with other options": """
 spawnSync('sh', ['-ec', `true; "${process.execPath}" -e 0; true`])""",
     "before a good child": 'exec(`true; "${process.execPath}" -e 0`)',
@@ -328,6 +415,12 @@ def test_python_starting_an_uncontrolled_program_is_inconclusive(tmp_path, name)
     assert of(events, "start")
 
 
+def test_a_program_started_unseen_is_inconclusive_when_a_child_of_it_reports(tmp_path):
+    code = f"import ctypes\nctypes.CDLL(None).system(b'true; {sys.executable} -c pass; true')"
+    verdict, events, _ = run(tmp_path, "python", code)
+    assert (verdict, of(events, "start")) == (INCONCLUSIVE, [])
+
+
 @pytest.mark.parametrize("name", OTHER_JS)
 def test_node_starting_an_uncontrolled_program_is_inconclusive(tmp_path, name):
     assert run(tmp_path, "node", JS_CHILD + OTHER_JS[name])[0] == INCONCLUSIVE
@@ -339,6 +432,7 @@ def test_node_starting_an_uncontrolled_program_is_inconclusive(tmp_path, name):
         "subprocess.run(ok); subprocess.run(ok, close_fds=False)\n"
         "os.waitpid(os.posix_spawn(ok[0], ok, os.environ), 0)",
         "os.system(f'{sys.executable} -c pass'); os.spawnv(os.P_WAIT, ok[0], ok); os.execv(ok[0], ok)",
+        "os.execl('/bin/sh', 'sh', '-c', f'{sys.executable} -c pass')",
         """
 def start(method):
     p = multiprocessing.get_context(method).Process(target=print); p.start(); p.join(); assert p.exitcode == 0
@@ -350,7 +444,7 @@ for f in (lambda: subprocess.run(["no-such-program"]), lambda: os.execvp("no-suc
     except OSError: pass
     else: raise SystemExit("started")""",
     ],
-    ids=["subprocess", "replaced", "multiprocessing", "failed starts"],
+    ids=["subprocess", "replaced", "replaced by a shell", "multiprocessing", "failed starts"],
 )
 def test_controlled_python_children_are_allowed(tmp_path, code):
     verdict, events, _ = run(tmp_path, "python", PY_CHILD + code)
@@ -379,13 +473,15 @@ def test_a_shell_that_waits_counts_through_its_child():
     """What dash does on Debian, on every system: PID 1 starts shell 2, which waits for 3."""
 
     def seen(shell, command="python x"):
-        start = {"e": "start", "pid": 1, "child": 2, "program": "sh"}
+        start: dict[str, object] = {"e": "start", "pid": 1, "child": 2, "program": "sh"}
         if command:
             start["command"] = command
         child = {"e": "hello", "pid": 3, "shell": shell}
         main = {"e": "hello", "pid": 1, "shell": None}
         ended = {"e": "exit", "pid": 1}
-        return [unreported([main, *order, ended]) for order in ([start, child], [child, start])]
+        failed = {"e": "unstarted", "pid": 1, "child": None}
+        orders = ([start, child, failed], [child, start, failed])
+        return [unreported([main, *order, ended]) for order in orders]
 
     assert seen(2) == [None, None]
     assert seen(None) == ["sh", "sh"]  # the parent of 3 is not a shell

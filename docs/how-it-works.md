@@ -30,14 +30,21 @@ counter, so worker threads and child processes continue the same sequence of ans
 The injected code writes down each program that your code starts, with its process id: through
 `subprocess`, `multiprocessing`, `os.system`, `os.exec*`, `os.spawn*` and `os.posix_spawn` in Python, and
 `child_process`, `process.execve` and workers in Node. A controlled Python or Node process reports
-itself with its own process id when it starts. If one of the recorded processes never does, or a process
-replaces itself and does not report again, the run is inconclusive. The command you name is held to the
-same rule. A child that is still starting when your program ends also counts as not reported.
+itself with its own process id when it starts. The run is inconclusive in each of these cases:
 
-A shell cannot report itself. Some shells replace themselves with the last command of `sh -c`; on Debian and
-Ubuntu, dash stays and waits for it. So a shell also counts as reported when a child of it reports, but only if
-its command line runs Python or Node and nothing else. Several commands, pipes, redirections, variables and
-command substitution are inconclusive on every system, because another program could hide there.
+- A recorded process never reports, or replaces itself and does not report again. A child that is still
+  starting when your program ends counts as not reported.
+- A recorded program is not Python or Node by its file name. It does not help if Python reports from the same
+  process later: a shell can run `curl` first and then replace itself with Python.
+- A process reports whose start was not recorded.
+- The command you name never reports itself.
+
+There is one exception, for `os.system`, `shell=True` and `child_process.exec`: a program named `sh`, started with
+exactly `-c` and one command line, if that line runs Python or Node and nothing else. Some shells replace themselves
+with that command. On Debian, dash stays and waits, so there the report of its child counts. The check of the
+line is cautious: several commands, pipes, redirections, `exec`, variables and command substitution are
+inconclusive on every system. So are other shells and options, such as `bash -c` and `sh -ec`, script files, and
+helpers such as `env`.
 
 ## Controls and the sweep
 

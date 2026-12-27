@@ -27,8 +27,9 @@ It tests code that you run on your own machine.
   real-looking on purpose, because guards reject documentation ranges, but the connection is
   redirected before it leaves the process.
 - Every other connection or datagram that is not to loopback is refused inside the process.
-- Every program that the code under test starts is recorded. If it does not report that it loaded the
-  same control, the run is inconclusive (exit code 2).
+- Programs that the code under test starts through the functions of Python and Node are recorded. If one does
+  not report that it loaded the same control, or could have run something else first, the run is inconclusive
+  (exit code 2).
 - A listener address outside `127.0.0.0/8` is refused by the command line and again by the
   injected code.
 - There is no option to name a remote target, no public rebinding service and no payload list.
@@ -58,7 +59,9 @@ passes that first run, and the program can then contact the real host. Prefer a 
   the stand-in public address (93.184.216.34, port 80) or an internal address.
 - What work left in the background does later than one second after your function returned, because the
   program is stopped then. In Node, also a timer with `unref()` when nothing else keeps the program running.
-- What a shell script does before it replaces itself with Python or Node.
+- What the command you name yourself does before it replaces itself with Python or Node, if it is a shell script.
+- What a program does that is named like Python or Node but is a wrapper, for example a shell script named
+  `python` that runs something else first. Programs are recognised by file name.
 - Programs started by another program that is itself not under control. That run is inconclusive anyway.
 
 For code that does any of this, use a container without a network.

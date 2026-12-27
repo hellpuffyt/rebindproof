@@ -114,6 +114,9 @@ class Report:
             raise AssertionError("\n" + render(self))
 
 
+RUNTIME = re.compile(r"(python|pypy|node|nodejs)[\d.]*t?", re.IGNORECASE)
+
+
 def route_key(address: str) -> str:
     ip = ipaddress.ip_address(address)
     return ip.packed.rjust(16, b"\0").hex() + str(ip.version)
@@ -162,6 +165,9 @@ class Runner:
                         "host": self.listen,
                         "port": canary.port,
                     }
+                for address in (scenarios.PUBLIC, scenarios.DEAD, *scenarios.INTERNAL.values()):
+                    if ":" not in address:  # AI_V4MAPPED gives this form
+                        routes.setdefault(route_key(f"::ffff:{address}"), routes[route_key(address)])
                 names = {"localhost": [["127.0.0.1"]], **scenario.names}
                 config = os.path.join(folder, "config.json")
                 with open(config, "w", encoding="utf-8") as fh:
@@ -297,7 +303,8 @@ def blocker(events: list[Event]) -> str | None:
     program = unreported(events)
     if program:
         return (
-            f"It started another program ({program}) that did not load rebindproof's network control. "
+            f"It started another program ({program}) that is not under rebindproof's network control, "
+            "or may have run others that are not. "
             "What that program contacted is unknown, and it may have been a real address."
         )
     if events[-1]["code"] is None:
@@ -306,37 +313,39 @@ def blocker(events: list[Event]) -> str | None:
 
 
 def unreported(events: list[Event]) -> str | None:
-    """The first program whose process never said hello. The command itself counts too."""
+    """The first program that may have run without control. The command itself counts too."""
 
     def process(event: Event) -> int:
         return int(str(event["pid"]).partition(".")[0])  # Node adds the thread
 
-    reported: set[int] = set()
-    waiting: dict[int | None, str] = {}
-    shells: set[int] = set()  # those that wait for a program that said hello
-    simple: set[int] = set()  # shells that run one command, so that program was the only one
-    for event in events:
-        if event["e"] == "hello":
-            reported.add(process(event))
-            waiting.pop(process(event), None)
-            if event["shell"]:
-                shells.add(event["shell"])
-                if event["shell"] in simple:
-                    waiting.pop(event["shell"], None)
-        elif event["e"] == "unstarted":
-            waiting.pop(event["child"], None)
-        elif event["e"] == "start":
-            if "command" in event:
-                if one_command(event["command"]):
-                    simple.add(event["child"])
-                else:
-                    waiting[None] = event["program"]  # it can run other programs before or after
-            # A process that replaces itself (exec) has to report again.
-            if event["child"] not in reported | (shells & simple) or event["child"] == process(event):
-                waiting[event["child"]] = event["program"]
-    if process(events[-1]) not in reported:
+    starts: list[tuple[int, Event]] = []
+    for at, event in enumerate(events):
+        if event["e"] == "start":
+            starts.append((at, event))
+        elif event["e"] == "unstarted" and event["child"] is not None:
+            last = [n for n, (_, start) in enumerate(starts) if start["child"] == event["child"]][-1:]
+            for n in last:
+                del starts[n]
+    hellos = [(at, event) for at, event in enumerate(events) if event["e"] == "hello"]
+    command = process(events[-1])
+    if command not in {process(hello) for _, hello in hellos}:
         return "the command itself, which ran Node or Python as a child"
-    return next(iter(waiting.values()), None)
+    checked = {start["child"] for _, start in starts if one_command(start.get("command", ""))}
+    # dash does not replace itself with its only command. It waits, and the command reports.
+    waited = {hello["shell"] for _, hello in hellos} & checked
+    for at, start in starts:
+        child = start["child"]
+        replaced = child == process(start)  # exec: this process has to report again
+        reports = any(process(hello) == child and (not replaced or n > at) for n, hello in hellos)
+        # Another program can start Python or Node after it did something else, so a report is not enough.
+        named = RUNTIME.fullmatch(start["program"]) or child in checked
+        if not named or not (reports or child in waited):
+            return str(start["program"])
+    known = {command} | {start["child"] for _, start in starts}
+    for _, hello in hellos:
+        if process(hello) not in known and hello["shell"] not in checked:
+            return "one whose start was not seen"
+    return None
 
 
 def one_command(text: str) -> bool:
@@ -352,7 +361,7 @@ def one_command(text: str) -> bool:
     if any(set(word) <= set("();<>|&") for word in words):
         return False
     program = next((w for w in words if not re.match(r"\w+=", w)), "")
-    return re.fullmatch(r"(python|pypy|node)[\d.]*t?", os.path.basename(program), re.I) is not None
+    return RUNTIME.fullmatch(os.path.basename(program)) is not None
 
 
 def undelivered(scenario: Scenario, events: list[Event], exercised: bool) -> str | None:
