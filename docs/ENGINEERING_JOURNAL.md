@@ -166,6 +166,11 @@ After the rule for other programs was turned round, the full suite of 200 tests 
 on macOS with Node 26. With Python 3.10, 3.11, 3.13 and 3.14 only the example guard was run, with 0 leaks each.
 Alpine was not repeated, and nothing was run on Ubuntu itself.
 
+After a checked shell line was tied to one start, the suite has 206 tests. On macOS (Python 3.12, Node 24) all passed,
+in parts, and the benchmark gave the same 28 rows. In the same Debian container 195 passed and the macOS sandbox test
+was skipped. The other 10, which run the correct guards through every attack, were not repeated on Debian; they had
+passed there before this change. Other versions of Python and Node were not repeated.
+
 ## 10. Benchmark
 
 The simpler methods find 2 and 5 of 18 wrong guards, the sweep 15. The three misses were put in on
