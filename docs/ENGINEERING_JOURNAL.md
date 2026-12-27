@@ -157,11 +157,11 @@ After the rules for runs that prove nothing were added, the full suite of 150 te
 macOS (Python 3.12, Node 24). In an Alpine 3.20 container without a network (Python 3.12, Node 20), 149 passed and the macOS sandbox test was skipped. That includes the test
 that a stream socket cannot connect through `sendto` or `sendmsg`, which uses `MSG_FASTOPEN` on Linux.
 
-After the changes for bytes host names, shells and asyncio timers, the full suite of 166 tests was run again. On
-macOS (Python 3.12, Node 24) all passed, in parts. In a Debian 13 container without a network (Python 3.12,
-Node 22, not as root, `/bin/sh` is dash) 165 passed and the macOS sandbox test was skipped. Alpine was not
-repeated. `tests/test_inject.py` (61 tests) also passed on macOS with Node 26. With Python 3.10, 3.11, 3.13 and
-3.14 only the example guard, with 0 leaks each, and a late asyncio timer, which was found each time, were run. Nothing was run on Ubuntu itself.
+After the rule for other programs was turned round, the full suite of 200 tests was run in parts. On macOS (Python
+3.12, Node 24) all passed. In a Debian 13 container without a network (Python 3.12, Node 22, not as root,
+`/bin/sh` is dash) 199 passed and the macOS sandbox test was skipped. `tests/test_inject.py` (93 tests) also passed
+on macOS with Node 26. With Python 3.10, 3.11, 3.13 and 3.14 only the example guard was run, with 0 leaks each.
+Alpine was not repeated, and nothing was run on Ubuntu itself.
 
 ## 10. Benchmark
 
@@ -170,7 +170,6 @@ purpose. That they are real mistakes was checked: with a third call, with the ag
 by looking at the connection attempt to the NAT64 address. Limits of this comparison are in
 [benchmark.md](benchmark.md).
 
-The benchmark was repeated in parts after the starts of other programs were added to the log, and again after
-the rules for runs that prove nothing, and after the changes for bytes host names and shells. Each time all 28
-rows were the same as in
-[results.json](../bench/results.json).
+The benchmark was repeated in parts after each of these changes: the log of started programs, the rules for runs
+that prove nothing, the changes for bytes host names and shells, and the turned-round rule for other programs.
+Each time all 28 rows were the same as in [results.json](../bench/results.json).
