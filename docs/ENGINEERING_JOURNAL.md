@@ -93,6 +93,8 @@ total, one per target.
   code are now written to the log and make the run inconclusive.
 - **Shells differ.** On Debian, `/bin/sh` is dash, which waits for its command instead of being replaced by it.
   A controlled child behind it was reported as uncontrolled. The tests had only been run on macOS and Alpine.
+  The first fix accepted any shell with a reporting child, also one that ran a script file with other programs
+  in it. Now the command line of that same shell must have been checked.
 - **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
   connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
   the scripted answer but then resolved again by the system.
@@ -150,11 +152,11 @@ After the rules for runs that prove nothing were added, the full suite of 150 te
 macOS (Python 3.12, Node 24). In an Alpine 3.20 container without a network (Python 3.12, Node 20), 149 passed and the macOS sandbox test was skipped. That includes the test
 that a stream socket cannot connect through `sendto` or `sendmsg`, which uses `MSG_FASTOPEN` on Linux.
 
-After the changes for bytes host names, shells and asyncio timers, the full suite of 163 tests was run again. On
+After the changes for bytes host names, shells and asyncio timers, the full suite of 166 tests was run again. On
 macOS (Python 3.12, Node 24) all passed, in parts. In a Debian 13 container without a network (Python 3.12,
-Node 22, not as root, `/bin/sh` is dash) 162 passed and the macOS sandbox test was skipped. Alpine was not
-repeated. `tests/test_inject.py` (58 tests) also passed on macOS with Node 26. With Python 3.10, 3.11, 3.13 and
-3.14 only the example guard was run, with 0 leaks each. Nothing was run on Ubuntu itself.
+Node 22, not as root, `/bin/sh` is dash) 165 passed and the macOS sandbox test was skipped. Alpine was not
+repeated. `tests/test_inject.py` (61 tests) also passed on macOS with Node 26. With Python 3.10, 3.11, 3.13 and
+3.14 only the example guard, with 0 leaks each, and a late asyncio timer, which was found each time, were run. Nothing was run on Ubuntu itself.
 
 ## 10. Benchmark
 

@@ -304,7 +304,7 @@ pip install -e '.[dev]'
 pytest
 ```
 
-163 tests: the model, the injected code in real Python and Node processes, and whole guards through
+166 tests: the model, the injected code in real Python and Node processes, and whole guards through
 the command line. One of them repeats a full run inside the macOS sandbox with all non-loopback
 traffic forbidden and expects the same output. See [CONTRIBUTING.md](CONTRIBUTING.md) for lint
 and type checks, and the [journal](docs/ENGINEERING_JOURNAL.md) for the versions that were run.
