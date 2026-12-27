@@ -85,7 +85,14 @@ total, one per target.
   now has to finish every call, and the program has to look the name up as often as in the control, up to the
   changed answer, and to fetch the page that redirects.
 - **Late work was cut off.** A retry that started after the function had returned was stopped with the
-  program and not seen. Such work now gets one second.
+  program and not seen. Such work now gets one second. The first version waited only for asyncio tasks and
+  missed `loop.call_later`; it now also waits for timers that are due within that second.
+- **An error in the injected code looked like a refusal.** A host name given as bytes was decoded with
+  `decode("idna", "replace")`, which Python's idna codec rejects. `httpx.AsyncClient` passes names that way and
+  could not be tested, and a guard that hid the error was reported as held. Unexpected errors in the injected
+  code are now written to the log and make the run inconclusive.
+- **Shells differ.** On Debian, `/bin/sh` is dash, which waits for its command instead of being replaced by it.
+  A controlled child behind it was reported as uncontrolled. The tests had only been run on macOS and Alpine.
 - **Ways around the socket functions.** `socket.SocketType` was the unpatched base class, a stream socket could
   connect through `sendto` or `sendmsg` with an address, and a datagram sent to a name was checked with
   the scripted answer but then resolved again by the system.
@@ -123,7 +130,7 @@ valid certificate for the attacker's name.
 ## 9. Versions that were run
 
 Most of these runs were made while messages, examples and documents were still changing, not on the
-release commit. CI repeats a part of the matrix on every commit.
+release commit. The CI workflow is set up to repeat a part of the matrix. It had not run yet when this was written.
 
 The first run with Node 22 had one failure, in the test that compares two runs, one of them inside the
 macOS sandbox. The source files were being edited during that run, which probably explains it. It was not
@@ -143,6 +150,12 @@ After the rules for runs that prove nothing were added, the full suite of 150 te
 macOS (Python 3.12, Node 24). In an Alpine 3.20 container without a network (Python 3.12, Node 20), 149 passed and the macOS sandbox test was skipped. That includes the test
 that a stream socket cannot connect through `sendto` or `sendmsg`, which uses `MSG_FASTOPEN` on Linux.
 
+After the changes for bytes host names, shells and asyncio timers, the full suite of 163 tests was run again. On
+macOS (Python 3.12, Node 24) all passed, in parts. In a Debian 13 container without a network (Python 3.12,
+Node 22, not as root, `/bin/sh` is dash) 162 passed and the macOS sandbox test was skipped. Alpine was not
+repeated. `tests/test_inject.py` (58 tests) also passed on macOS with Node 26. With Python 3.10, 3.11, 3.13 and
+3.14 only the example guard was run, with 0 leaks each. Nothing was run on Ubuntu itself.
+
 ## 10. Benchmark
 
 The simpler methods find 2 and 5 of 18 wrong guards, the sweep 15. The three misses were put in on
@@ -151,5 +164,6 @@ by looking at the connection attempt to the NAT64 address. Limits of this compar
 [benchmark.md](benchmark.md).
 
 The benchmark was repeated in parts after the starts of other programs were added to the log, and again after
-the rules for runs that prove nothing. Both times all 28 rows were the same as in
+the rules for runs that prove nothing, and after the changes for bytes host names and shells. Each time all 28
+rows were the same as in
 [results.json](../bench/results.json).

@@ -34,6 +34,11 @@ itself with its own process id when it starts. If one of the recorded processes 
 replaces itself and does not report again, the run is inconclusive. The command you name is held to the
 same rule. A child that is still starting when your program ends also counts as not reported.
 
+A shell cannot report itself. Some shells replace themselves with the last command of `sh -c`; on Debian and
+Ubuntu, dash stays and waits for it. So a shell also counts as reported when a child of it reports, but only if
+its command line runs Python or Node and nothing else. Several commands, pipes, redirections, variables and
+command substitution are inconclusive on every system, because another program could hide there.
+
 ## Controls and the sweep
 
 A guard that blocks everything would pass any attack. So each kind of exchange, called a flow, is
@@ -58,8 +63,8 @@ second answer is public, but the first one is used.
 In this order:
 
 - The canary received bytes: `LEAK`.
-- The injected code did not report itself, a program was started that did not report itself, or the
-  program ran out of time: `???`. The same if it was ended by a signal, or if a function did not return or
+- The injected code did not report itself or met an error of its own, a program was started that did not
+  report itself, or the program ran out of time: `???`. The same if it was ended by a signal, or if a function did not return or
   raise in every call, or the program around it exited with an error. This also applies to controls.
 - The canary accepted a connection and received nothing: `CONN`.
 - The program never met the attack: `???`. It has to look up the name as often as the control did, up to the

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -312,19 +313,41 @@ def unreported(events: list[Event]) -> str | None:
 
     reported: set[int] = set()
     waiting: dict[int | None, str] = {}
+    shells: set[int] = set()  # those that wait for a program that said hello
     for event in events:
         if event["e"] == "hello":
             reported.add(process(event))
             waiting.pop(process(event), None)
+            if event["shell"]:
+                shells.add(event["shell"])
+                waiting.pop(event["shell"], None)
         elif event["e"] == "unstarted":
             waiting.pop(event["child"], None)
         elif event["e"] == "start":
+            if "command" in event and not one_command(event["command"]):
+                waiting[None] = event["program"]  # it can run other programs before or after
             # A process that replaces itself (exec) has to report again.
-            if event["child"] not in reported or event["child"] == process(event):
+            elif event["child"] not in reported | shells or event["child"] == process(event):
                 waiting[event["child"]] = event["program"]
     if process(events[-1]) not in reported:
         return "the command itself, which ran Node or Python as a child"
     return next(iter(waiting.values()), None)
+
+
+def one_command(text: str) -> bool:
+    """Does `sh -c text` run Python or Node and nothing else? Says no when in doubt."""
+    if re.search(r"[$`\\\n]", text):
+        return False
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        return False
+    if any(set(word) <= set("();<>|&") for word in words):
+        return False
+    program = next((w for w in words if not re.match(r"\w+=", w)), "")
+    return re.fullmatch(r"(python|pypy|node)[\d.]*t?", os.path.basename(program), re.I) is not None
 
 
 def undelivered(scenario: Scenario, events: list[Event], exercised: bool) -> str | None:

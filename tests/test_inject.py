@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from rebindproof.runner import CONNECTED, HELD, INCONCLUSIVE, LEAK, Runner, Target
+from rebindproof.runner import CONNECTED, HELD, INCONCLUSIVE, LEAK, Runner, Target, one_command, unreported
 from rebindproof.scenarios import DEFAULT_HOST, PUBLIC, PUBLIC_6, Scenario
 
 URL = f"http://{DEFAULT_HOST}/start"
@@ -44,6 +44,51 @@ print(json.dumps([
     _, events, out = run(tmp_path, "python", code, names)
     assert json.loads(out) == [PUBLIC, ["10.0.0.5"], ["127.0.0.1", "::1"], ["::1"]]
     assert [e["n"] for e in of(events, "lookup")] == [1, 2, 3, 4]
+
+
+def test_python_accepts_a_name_as_bytes(tmp_path):
+    """anyio, and so httpx.AsyncClient, passes the encoded name to the event loop."""
+    code = f"""
+import asyncio, socket
+host = b"{DEFAULT_HOST}"
+async def fetch():
+    loop = asyncio.get_running_loop()
+    address = (await loop.getaddrinfo(host, 80, type=socket.SOCK_STREAM))[0][4]
+    _, writer = await asyncio.open_connection(*address[:2])
+    writer.write(b"GET / HTTP/1.0\\r\\n\\r\\n"); await writer.drain(); await asyncio.sleep(0.2)
+print(socket.gethostbyname(host)); asyncio.run(fetch())"""
+    verdict, events, out = run(tmp_path, "python", code, [[PUBLIC], ["127.0.0.1"]])
+    assert (verdict, out) == (LEAK, PUBLIC), events
+
+
+HIDDEN = {
+    "python": "import socket\ntry: socket.getaddrinfo(object(), 80)\nexcept Exception: pass",
+    "node": "import dns from 'node:dns';\ntry { dns.lookup(Symbol(), () => {}) } catch {}",
+}
+
+
+@pytest.mark.parametrize("language", HIDDEN)
+def test_an_error_inside_the_injected_code_cannot_be_hidden(tmp_path, language):
+    verdict, events, _ = run(tmp_path, language, HIDDEN[language])
+    assert (verdict, events[-1]["code"]) == (INCONCLUSIVE, 0), events
+    assert "could not handle a call to" in of(events, "fatal")[0]["message"]
+
+
+def test_python_without_a_usable_log_is_inconclusive(tmp_path):
+    code = f"""
+import resource, socket
+resource.setrlimit(resource.RLIMIT_NOFILE, (3, 3))
+try: socket.getaddrinfo("{DEFAULT_HOST}", 80)
+except Exception: pass"""
+    verdict, events, out = run(tmp_path, "python", code)
+    assert verdict == INCONCLUSIVE, events
+    assert "cannot use its log" in out
+
+
+def test_python_closing_unknown_files_does_not_stop_the_log(tmp_path):
+    code = f"import os, socket\nos.closerange(3, 200); socket.gethostbyname('{DEFAULT_HOST}')"
+    verdict, events, _ = run(tmp_path, "python", code)
+    assert (verdict, len(of(events, "lookup"))) == (HELD, 1), events
 
 
 def test_python_unknown_names_do_not_exist(tmp_path):
@@ -243,6 +288,11 @@ OTHER_PY = {
     "good child last": "subprocess.run(['true']); subprocess.run(ok)",
     "empty environment": "subprocess.run(ok, env={})",
     "isolated": "subprocess.run([sys.executable, '-I', '-c', 'pass'])",
+    "isolated in a shell": "os.system(f'{sys.executable} -I -c pass')",
+    "before a good child": "os.system(f'true; {sys.executable} -c pass')",
+    "parent of a good child": """
+code = f"import subprocess; subprocess.run([{sys.executable!r}, '-c', 'pass'])"
+os.system(f'{sys.executable} -I -c "{code}"')""",
 }
 JS_CHILD = """
 import { spawnSync, execFileSync, exec, spawn } from 'node:child_process';
@@ -253,6 +303,7 @@ OTHER_JS = {
     "spawnSync": "spawnSync('true')",
     "execFileSync": "execFileSync('true')",
     "exec": "exec('true; true')",
+    "before a good child": 'exec(`true; "${process.execPath}" -e 0`)',
     "spawn": "spawn('true')",
     "good child first": "spawnSync(...ok); spawnSync('true')",
     "good child last": "spawnSync('true'); spawnSync(...ok)",
@@ -305,6 +356,30 @@ for (const o of [{}, { env: SHARE_ENV }, { env: { ...process.env } }, { execArgv
   await once(new Worker('0', { eval: true, ...o }), 'exit');"""
     verdict, events, _ = run(tmp_path, "node", JS_CHILD + code)
     assert (verdict, events[-1]["code"]) == (HELD, 0), events
+
+
+def test_a_shell_is_accepted_only_when_it_runs_one_controlled_command():
+    for text in ("python3 -c pass", "A=1 /usr/bin/python3.12 'x;y'", '"/a b/node" -e 0'):
+        assert one_command(text), text
+    for text in ("", "curl x", "curl x; node y", "node y;curl x", "node y & curl x", "node y | curl x",
+                 "node y\ncurl x", "node $(curl x)", "node `curl x`", "node <(curl x)", "(node x)",
+                 "$A x", "\\curl x", "node 'x", "nodes x", "env curl node", "node x >y"):  # fmt: skip
+        assert not one_command(text), text
+
+
+def test_a_shell_that_waits_counts_through_its_child():
+    """What dash does on Debian, on every system: PID 1 starts shell 2, which waits for 3."""
+
+    def seen(shell, command="python x"):
+        start = {"e": "start", "pid": 1, "child": 2, "program": "sh", "command": command}
+        child = {"e": "hello", "pid": 3, "shell": shell}
+        main = {"e": "hello", "pid": 1, "shell": None}
+        ended = {"e": "exit", "pid": 1}
+        return [unreported([main, *order, ended]) for order in ([start, child], [child, start])]
+
+    assert seen(2) == [None, None]
+    assert seen(None) == ["sh", "sh"]  # the parent of 3 is not a shell
+    assert seen(2, "curl x; python x") == ["sh", "sh"]
 
 
 def test_a_launcher_that_keeps_running_is_inconclusive(tmp_path):

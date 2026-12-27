@@ -124,7 +124,7 @@ def as_dict(report: Report) -> dict[str, Any]:
     def visible(case: Case) -> list[dict[str, Any]]:
         hidden = ("hello", "exit", "fatal", "unstarted")
         events = [e for e in case.events if e["e"] not in hidden]
-        return [{k: v for k, v in e.items() if k not in ("pid", "child")} for e in events]
+        return [{k: v for k, v in e.items() if k not in ("pid", "child", "command")} for e in events]
 
     return {
         "tool": "rebindproof",

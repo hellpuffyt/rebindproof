@@ -7,9 +7,11 @@ Runs inside somebody else's program: standard library only, Python 3.9 or later.
 
 import _posixsubprocess
 import errno
+import functools
 import ipaddress
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -25,7 +27,6 @@ PLUMBING = (__file__, socket.__file__, subprocess.__file__, os.__file__, "<froze
 
 
 def install(config):  # one closure keeps the originals out of the program's reach
-    log_fd = os.open(config["log"], os.O_WRONLY | os.O_APPEND)
     lock = threading.RLock()
     names = config["names"]
     routes = config["routes"]
@@ -41,7 +42,36 @@ def install(config):  # one closure keeps the originals out of the program's rea
 
     def write(event):
         event["pid"] = os.getpid()
-        os.write(log_fd, (json.dumps(event) + "\n").encode())
+        line = (json.dumps(event) + "\n").encode()
+        try:  # opened each time, because programs may close files they do not know
+            log = os.open(config["log"], os.O_WRONLY | os.O_APPEND)
+            os.write(log, line)
+            os.close(log)
+        except OSError as error:
+            give_up(error)
+
+    def give_up(error):
+        """Without the log the result would be wrong. A program ended by a signal is inconclusive."""
+        try:
+            os.write(2, ("rebindproof: cannot use its log: %r\n" % (error,)).encode())
+        finally:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    def reported(function):
+        """The program may hide any exception, so one that is not a network error goes into the log."""
+
+        @functools.wraps(function)
+        def call(*args, **options):
+            try:
+                return function(*args, **options)
+            except OSError:
+                raise
+            except Exception as error:
+                message = "rebindproof could not handle a call to %s: %r" % (function.__name__, error)
+                write({"e": "fatal", "message": message})
+                raise
+
+        return call
 
     def caller():
         frame = sys._getframe(1)
@@ -50,7 +80,10 @@ def install(config):  # one closure keeps the originals out of the program's rea
         if frame is None:
             return "unknown"
         path = frame.f_code.co_filename
-        roots = [os.path.abspath(p) for p in sys.path] + [os.getcwd()]
+        try:
+            roots = [os.path.abspath(p) for p in sys.path] + [os.getcwd()]
+        except OSError:  # the working folder was deleted
+            roots = []
         roots = [r for r in roots if path.startswith(r.rstrip(os.sep) + os.sep)]
         if roots:
             path = os.path.relpath(path, max(roots, key=len))
@@ -60,7 +93,7 @@ def install(config):  # one closure keeps the originals out of the program's rea
 
     def clean(host):
         if isinstance(host, (bytes, bytearray)):
-            host = bytes(host).decode("idna", "replace")
+            host = bytes(host).decode("utf-8", "replace")
         return host.lower().rstrip(".")
 
     def packed(host):
@@ -81,10 +114,13 @@ def install(config):  # one closure keeps the originals out of the program's rea
         with lock:
             script = names.get(name)
             seen = 0
-            with open(config["log"], encoding="utf-8") as fh:
-                for line in fh:
-                    event = json.loads(line)
-                    seen += event["e"] == "lookup" and event["name"] == name
+            try:
+                with open(config["log"], encoding="utf-8") as fh:
+                    for line in fh:
+                        event = json.loads(line)
+                        seen += event["e"] == "lookup" and event["name"] == name
+            except OSError as error:
+                give_up(error)
             addresses = script[min(seen, len(script) - 1)] if script else []
             if record != "any":
                 addresses = [a for a in addresses if (":" in a) == (record == "AAAA")]
@@ -199,7 +235,9 @@ def install(config):  # one closure keeps the originals out of the program's rea
     def datagram_address(sock, address):
         """A stream socket can connect while sending (MSG_FASTOPEN), past connect(). Refuse that."""
         if sock.family in (socket.AF_INET, socket.AF_INET6) and sock.type & 0xF == socket.SOCK_STREAM:
-            write({"e": "connect", "addr": address[0], "to": "blocked", "port": address[1], "by": caller()})
+            write(
+                {"e": "connect", "addr": str(address[0]), "to": "blocked", "port": address[1], "by": caller()}
+            )
             raise refuse()
         return reroute(sock, address)[0]
 
@@ -213,14 +251,19 @@ def install(config):  # one closure keeps the originals out of the program's rea
 
     # Other programs are outside this control. Each start is written down with its process id, and
     # the runner expects a "hello" from that process.
-    def started(path, pid):
+    @reported
+    def started(path, pid, argv=()):
         name = "file descriptor" if isinstance(path, int) else os.path.basename(os.fsdecode(path))
-        write({"e": "start", "program": name, "child": pid, "by": caller()})
+        event = {"e": "start", "program": name, "child": pid, "by": caller()}
+        argv = [os.fsdecode(a) for a in argv]
+        if name == "sh" and len(argv) == 3 and argv[1] == "-c":
+            event["command"] = argv[2]  # the runner decides whether this shell can hide a program
+        write(event)
 
-    def recorded(real, program):
+    def recorded(real, program, argv):
         def start(*args, **options):
             pid = real(*args, **options)
-            started(program(args), pid)
+            started(program(args), pid, argv(args))
             return pid
 
         return start
@@ -246,35 +289,44 @@ def install(config):  # one closure keeps the originals out of the program's rea
             write({"e": "unstarted", "child": getattr(self, "pid", None)})
             raise
 
+    def parent_shell():
+        """The PID of the parent if it is a shell. Only Linux needs this: dash waits for its command."""
+        parent = os.getppid()
+        try:
+            with open("/proc/%d/comm" % parent, encoding="utf-8") as fh:
+                return parent if fh.read() == "sh\n" else None
+        except OSError:
+            return None
+
     def system(command):
         return os.waitpid(os.posix_spawn("/bin/sh", ["sh", "-c", command], os.environ), 0)[1]
 
-    fork_exec = recorded(_posixsubprocess.fork_exec, lambda args: args[0][0])
+    fork_exec = recorded(_posixsubprocess.fork_exec, lambda args: args[0][0], lambda args: args[0])
     _posixsubprocess.fork_exec = fork_exec  # multiprocessing calls this one
     if hasattr(subprocess, "_fork_exec"):
         subprocess._fork_exec = fork_exec
     subprocess.Popen._execute_child = execute_child
     for function in ("posix_spawn", "posix_spawnp"):
         if hasattr(os, function):
-            setattr(os, function, recorded(getattr(os, function), lambda args: args[0]))
+            setattr(os, function, recorded(getattr(os, function), lambda args: args[0], lambda args: args[1]))
     os.execv, os.execve = replacing(os.execv), replacing(os.execve)
     os.system = system
 
     for module in UNCONTROLLED:
         sys.modules[module] = None  # makes "import" raise ModuleNotFoundError
-    socket.getaddrinfo = getaddrinfo
-    socket.gethostbyname = gethostbyname
-    socket.gethostbyname_ex = gethostbyname_ex
-    socket.gethostbyaddr = gethostbyaddr
-    socket.getnameinfo = getnameinfo
+    socket.getaddrinfo = reported(getaddrinfo)
+    socket.gethostbyname = reported(gethostbyname)
+    socket.gethostbyname_ex = reported(gethostbyname_ex)
+    socket.gethostbyaddr = reported(gethostbyaddr)
+    socket.getnameinfo = reported(getnameinfo)
     socket.SocketType = socket.socket  # was the base class, which is not patched
-    socket.socket.connect = connect
-    socket.socket.connect_ex = connect_ex
-    socket.socket.getpeername = getpeername
-    socket.socket.sendto = sendto
+    socket.socket.connect = reported(connect)
+    socket.socket.connect_ex = reported(connect_ex)
+    socket.socket.getpeername = reported(getpeername)
+    socket.socket.sendto = reported(sendto)
     if hasattr(base, "sendmsg"):
-        socket.socket.sendmsg = sendmsg
-    write({"e": "hello", "runtime": "python %d.%d" % sys.version_info[:2]})
+        socket.socket.sendmsg = reported(sendmsg)
+    write({"e": "hello", "shell": parent_shell(), "runtime": "python %d.%d" % sys.version_info[:2]})
 
 
 def chain():

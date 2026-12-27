@@ -19,11 +19,17 @@ async def settle(awaitable):
     return await awaitable
 
 
+def busy(loop, end):
+    """Tasks, callbacks that are ready, and timers that fire before the end. asyncio has no public list."""
+    timers = [t for t in loop._scheduled if not t.cancelled() and t.when() <= end]
+    return asyncio.all_tasks(loop) or loop._ready or timers
+
+
 def drain(loop, seconds=1.0):
     """Give work that the function left behind a moment. A late retry must not be cut off unseen."""
     end = time.monotonic() + seconds
-    while loop and asyncio.all_tasks(loop) and time.monotonic() < end:
-        loop.run_until_complete(asyncio.wait(asyncio.all_tasks(loop), timeout=end - time.monotonic()))
+    while loop and busy(loop, end) and time.monotonic() < end:
+        loop.run_until_complete(asyncio.sleep(0.02))
     while any(t.daemon for t in threading.enumerate()) and time.monotonic() < end:
         time.sleep(0.02)
 

@@ -25,7 +25,6 @@ function install(config) {
   const { TCP } = binding('tcp_wrap');
   const { UDP } = binding('udp_wrap');
   const REFUSED = -os.constants.errno.ECONNREFUSED;
-  const log = fs.openSync(config.log, 'a');
   const listenerPorts = new Set(Object.values(config.routes).map((r) => r.port));
   /** @type {Map<number, {address: string, port: number, family: string}>} */
   const peers = new Map(); // local port -> the address the program believes it is connected to
@@ -37,8 +36,41 @@ function install(config) {
   }
 
   /** @param {Record<string, unknown>} event */
-  const write = (event) =>
-    fs.writeSync(log, JSON.stringify({ ...event, pid: `${process.pid}.${workers.threadId}` }) + '\n');
+  const write = (event) => {
+    const line = JSON.stringify({ ...event, pid: `${process.pid}.${workers.threadId}` }) + '\n';
+    try {
+      fs.appendFileSync(config.log, line);
+    } catch (error) {
+      giveUp(error);
+    }
+  };
+
+  /** Without the log the result would be wrong. A program ended by a signal is inconclusive. @param {unknown} error */
+  function giveUp(error) {
+    try {
+      fs.writeSync(2, `rebindproof: cannot use its log: ${error}\n`);
+    } finally {
+      process.kill(process.pid, 'SIGKILL');
+    }
+  }
+
+  /**
+   * The program may hide any exception, so one without an error code goes into the log.
+   * @template {(this: any, ...args: any[]) => any} F @param {string} name @param {F} real @returns {F}
+   */
+  const reported = (name, real) =>
+    /** @type {F} */ (
+      function call(/** @type {any[]} */ ...args) {
+        try {
+          return real.apply(this, args);
+        } catch (/** @type {any} */ error) {
+          if (!error?.code) {
+            write({ e: 'fatal', message: `rebindproof could not handle a call to ${name}: ${error}` });
+          }
+          throw error;
+        }
+      }
+    );
 
   function caller() {
     const limit = Error.stackTraceLimit;
@@ -90,7 +122,13 @@ function install(config) {
   function answer(name, record, api) {
     const script = config.names[name];
     let seen = 0;
-    for (const line of fs.readFileSync(config.log, 'utf8').split('\n')) {
+    let log = '';
+    try {
+      log = fs.readFileSync(config.log, 'utf8');
+    } catch (error) {
+      giveUp(error);
+    }
+    for (const line of log.split('\n')) {
       if (!line) continue;
       const event = JSON.parse(line);
       if (event.e === 'lookup' && event.name === name) seen += 1;
@@ -122,7 +160,7 @@ function install(config) {
   const passThrough = (host) => !host || net.isIP(String(host)) !== 0 || numeric.test(String(host));
 
   /** @param {string} host @param {any} options @param {string} api */
-  function lookupNow(host, options, api) {
+  const lookupNow = reported('dns.lookup', (host, options, api) => {
     const o = typeof options === 'number' ? { family: options } : options || {};
     const family = Number(String(o.family || 0).replace('IPv', ''));
     let found = answer(clean(host), family === 4 ? 'A' : family === 6 ? 'AAAA' : 'any', api).map(
@@ -135,7 +173,7 @@ function install(config) {
     }
     if (!found.length) throw dnsError('getaddrinfo', 'ENOTFOUND', host);
     return o.all ? found : found[0];
-  }
+  });
 
   /** @param {string} host @param {any} options @param {any} [callback] */
   dns.lookup = function lookup(host, options, callback) {
@@ -159,7 +197,7 @@ function install(config) {
   Object.defineProperty(dns.lookup, util.promisify.custom, { value: dns.promises.lookup });
 
   /** @param {string} name @param {string} type @param {any} options @param {string} api */
-  function resolveNow(name, type, options, api) {
+  const resolveNow = reported('dns.resolve', (name, type, options, api) => {
     const syscall = `query${type[0]}${type.slice(1).toLowerCase()}`;
     const known = clean(name) in config.names;
     if (type !== 'A' && type !== 'AAAA') {
@@ -168,7 +206,7 @@ function install(config) {
     const found = answer(clean(name), type, api);
     if (!found.length) throw dnsError(syscall, known ? 'ENODATA' : 'ENOTFOUND', name);
     return options && options.ttl ? found.map((address) => ({ address, ttl: 0 })) : found;
-  }
+  });
 
   /** Replace every query method of a resolver-like object. @param {any} target @param {boolean} promises @param {string} label */
   function patchResolver(target, promises, label) {
@@ -207,7 +245,7 @@ function install(config) {
 
   for (const method of ['connect', 'connect6']) {
     const real = TCP.prototype[method];
-    TCP.prototype[method] = function connect(
+    TCP.prototype[method] = reported('connect', function connect(
       /** @type {any} */ req,
       /** @type {string} */ address,
       /** @type {number} */ port,
@@ -229,7 +267,7 @@ function install(config) {
         peers.set(local.port, { address, port, family: method === 'connect6' ? 'IPv6' : 'IPv4' });
       }
       return status;
-    };
+    });
   }
   const realPeer = TCP.prototype.getpeername;
   TCP.prototype.getpeername = function getpeername(/** @type {any} */ out) {
@@ -247,31 +285,45 @@ function install(config) {
     ['connect', 0], ['connect6', 0], ['send', 4], ['send6', 4],
   ])) {
     const real = UDP.prototype[method];
-    UDP.prototype[method] = function guarded(/** @type {any[]} */ ...args) {
+    UDP.prototype[method] = reported('send', function guarded(/** @type {any[]} */ ...args) {
       const address = args[position];
       if (typeof address !== 'string' || isLoopback(address)) return real.apply(this, args);
       write({ e: 'connect', addr: address, to: 'blocked', port: args[position ? 3 : 1], by: caller() });
       return REFUSED;
-    };
+    });
   }
 
   // Other programs are outside this control. Each start is written down with its process id, and
   // the runner expects a "hello" from that process.
-  /** @param {unknown} program @param {number | null} child */
-  const started = (program, child) =>
-    write({ e: 'start', program: path.basename(String(program)), child, by: caller() });
+  /** The PID of the parent if it is a shell. Only Linux needs this: dash waits for its command. */
+  const parentShell = () => {
+    const parent = process.ppid;
+    try {
+      return fs.readFileSync(`/proc/${parent}/comm`, 'utf8') === 'sh\n' ? parent : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** @param {unknown} program @param {number | null} child @param {any} [argv] */
+  const started = (program, child, argv) => {
+    const name = path.basename(String(program));
+    // The runner decides from the command whether this shell can hide a program.
+    const shell = name === 'sh' && argv?.length === 3 && argv[1] === '-c' ? { command: String(argv[2]) } : {};
+    write({ e: 'start', program: name, child, by: caller(), ...shell });
+  };
   const { Process } = binding('process_wrap');
   const realSpawn = Process.prototype.spawn;
   Process.prototype.spawn = function spawn(/** @type {any[]} */ ...args) {
     const status = realSpawn.apply(this, args);
-    if (!status) started(args[0]?.file ?? args[0], this.pid); // Node versions pass one object or a list
+    if (!status) started(args[0]?.file ?? args[0], this.pid, args[0]?.args ?? args[1]); // Node versions pass one object or a list
     return status;
   };
   const sync = binding('spawn_sync');
   const realSpawnSync = sync.spawn;
   sync.spawn = function spawn(/** @type {any} */ options) {
     const result = realSpawnSync(options);
-    if (result.pid) started(options.file, result.pid);
+    if (result.pid) started(options.file, result.pid, options.args);
     return result;
   };
   /** @type {any} */
@@ -299,7 +351,7 @@ function install(config) {
   };
 
   require('node:module').syncBuiltinESMExports();
-  write({ e: 'hello', runtime: `node ${process.versions.node.split('.')[0]}` });
+  write({ e: 'hello', shell: parentShell(), runtime: `node ${process.versions.node.split('.')[0]}` });
 }
 
 if (process.env.REBINDPROOF_CONFIG) {

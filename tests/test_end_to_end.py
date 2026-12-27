@@ -225,6 +225,12 @@ def thread(url):
     def later(): time.sleep(0.2); get(url)
     try: return refused(url)
     except ValueError: threading.Thread(target=later, daemon=True).start(); raise
+async def timer(url):
+    loop = asyncio.get_running_loop()
+    try: return refused(url)
+    except ValueError: loop.call_later(0.2, get, url); raise
+async def far_timer(url):
+    asyncio.get_running_loop().call_later(60, get, url); return refused(url)
 if __name__ == "__main__": globals()[sys.argv[1]](sys.argv[2])
 """
 
@@ -264,10 +270,15 @@ def test_a_command_may_exit_with_an_error_when_it_refuses(unseen):
     assert report.with_verdict("HELD")
 
 
-@pytest.mark.parametrize("name", ["task", "thread"])
+@pytest.mark.parametrize("name", ["task", "thread", "timer"])
 def test_work_left_behind_by_a_python_function_is_seen(unseen, name):
     report = Runner(Target.python(f"unseen:{name}")).run("answer/loopback")
     assert [c.id for c in report.leaks] == ["answer/loopback"]
+
+
+def test_a_timer_in_the_far_future_is_not_waited_for(unseen):
+    report = Runner(Target.python("unseen:far_timer")).run("answer/loopback")
+    assert report.exit_code == 0
 
 
 def test_work_left_behind_by_a_node_function_is_seen(tmp_path):

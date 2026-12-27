@@ -138,10 +138,14 @@ standard library.
   form. A guard whose last check blocks only loopback, and not `10.0.0.5` or `169.254.169.254`, is
   reported as `held`.
 - **Work left in the background** gets one second after your function returns. What it does later is cut
-  off and not seen. A command gets no extra time, and its child processes are stopped when it ends.
+  off and not seen. In Node, a timer with `unref()` does not keep the program running, so its work is
+  missed if nothing else does. A command gets no extra time, and its child processes are stopped when it ends.
 - **A command that fails** for another reason, after it looked up the name, looks the same as one that refused. For
   the `url/` attacks not even a lookup is expected. Test a function if you can: there, a crash or an early
-  exit ends as inconclusive.
+  exit ends as inconclusive. An exception that has nothing to do with the address, for example a
+  `MemoryError` after the lookup, counts as a refusal there too.
+- **Saved responses and `url/`.** Code that reuses a saved response makes the full run inconclusive, but the
+  `url/` attacks still say `held`, so `--only url` alone can end with exit code 0.
 - **`held` is not proof of safety.** It means these scenarios did not get through.
 - Windows is not supported.
 
@@ -169,7 +173,8 @@ rebindproof -- node scripts/fetch-once.js '{url}'
 ```
 
 Start Node or Python directly. A launcher that keeps running and starts them as a child, such as a
-shell script with several commands, ends as inconclusive.
+shell script with several commands, ends as inconclusive. Your code may start a Python or Node child through
+a shell (`sh -c`) if that is the only command in it.
 
 If your function needs more than a URL, write a small wrapper around it. The return value is ignored.
 
@@ -299,7 +304,7 @@ pip install -e '.[dev]'
 pytest
 ```
 
-150 tests: the model, the injected code in real Python and Node processes, and whole guards through
+163 tests: the model, the injected code in real Python and Node processes, and whole guards through
 the command line. One of them repeats a full run inside the macOS sandbox with all non-loopback
 traffic forbidden and expects the same output. See [CONTRIBUTING.md](CONTRIBUTING.md) for lint
 and type checks, and the [journal](docs/ENGINEERING_JOURNAL.md) for the versions that were run.
