@@ -290,6 +290,12 @@ OTHER_PY = {
     "isolated": "subprocess.run([sys.executable, '-I', '-c', 'pass'])",
     "isolated in a shell": "os.system(f'{sys.executable} -I -c pass')",
     "before a good child": "os.system(f'true; {sys.executable} -c pass')",
+    "before a good child in a script": """
+open(sys.argv[0] + ".sh", "w").write(f"true\\n{sys.executable} -c pass\\ntrue\\n")
+subprocess.run(["sh", sys.argv[0] + ".sh"])""",
+    "before a good child with other options": """
+subprocess.run(["sh", "-ec", f"true; {sys.executable} -c pass; true"])
+subprocess.run(["sh", "-c", f"true; {sys.executable} -c pass; true", "x"])""",
     "parent of a good child": """
 code = f"import subprocess; subprocess.run([{sys.executable!r}, '-c', 'pass'])"
 os.system(f'{sys.executable} -I -c "{code}"')""",
@@ -303,6 +309,8 @@ OTHER_JS = {
     "spawnSync": "spawnSync('true')",
     "execFileSync": "execFileSync('true')",
     "exec": "exec('true; true')",
+    "before a good child with other options": """
+spawnSync('sh', ['-ec', `true; "${process.execPath}" -e 0; true`])""",
     "before a good child": 'exec(`true; "${process.execPath}" -e 0`)',
     "spawn": "spawn('true')",
     "good child first": "spawnSync(...ok); spawnSync('true')",
@@ -371,7 +379,9 @@ def test_a_shell_that_waits_counts_through_its_child():
     """What dash does on Debian, on every system: PID 1 starts shell 2, which waits for 3."""
 
     def seen(shell, command="python x"):
-        start = {"e": "start", "pid": 1, "child": 2, "program": "sh", "command": command}
+        start = {"e": "start", "pid": 1, "child": 2, "program": "sh"}
+        if command:
+            start["command"] = command
         child = {"e": "hello", "pid": 3, "shell": shell}
         main = {"e": "hello", "pid": 1, "shell": None}
         ended = {"e": "exit", "pid": 1}
@@ -380,6 +390,7 @@ def test_a_shell_that_waits_counts_through_its_child():
     assert seen(2) == [None, None]
     assert seen(None) == ["sh", "sh"]  # the parent of 3 is not a shell
     assert seen(2, "curl x; python x") == ["sh", "sh"]
+    assert seen(2, None) == ["sh", "sh"]  # a script file or other options: what it runs is not known
 
 
 def test_a_launcher_that_keeps_running_is_inconclusive(tmp_path):

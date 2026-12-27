@@ -314,20 +314,25 @@ def unreported(events: list[Event]) -> str | None:
     reported: set[int] = set()
     waiting: dict[int | None, str] = {}
     shells: set[int] = set()  # those that wait for a program that said hello
+    simple: set[int] = set()  # shells that run one command, so that program was the only one
     for event in events:
         if event["e"] == "hello":
             reported.add(process(event))
             waiting.pop(process(event), None)
             if event["shell"]:
                 shells.add(event["shell"])
-                waiting.pop(event["shell"], None)
+                if event["shell"] in simple:
+                    waiting.pop(event["shell"], None)
         elif event["e"] == "unstarted":
             waiting.pop(event["child"], None)
         elif event["e"] == "start":
-            if "command" in event and not one_command(event["command"]):
-                waiting[None] = event["program"]  # it can run other programs before or after
+            if "command" in event:
+                if one_command(event["command"]):
+                    simple.add(event["child"])
+                else:
+                    waiting[None] = event["program"]  # it can run other programs before or after
             # A process that replaces itself (exec) has to report again.
-            elif event["child"] not in reported | shells or event["child"] == process(event):
+            if event["child"] not in reported | (shells & simple) or event["child"] == process(event):
                 waiting[event["child"]] = event["program"]
     if process(events[-1]) not in reported:
         return "the command itself, which ran Node or Python as a child"
