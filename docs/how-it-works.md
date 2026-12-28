@@ -39,6 +39,9 @@ itself with its own process id when it starts. The run is inconclusive in each o
 - A process reports whose start was not recorded.
 - The command you name never reports itself.
 
+Not noticed: a Python or Node process without the injected code, such as `python -I`, that replaces itself with a
+controlled one (see [SECURITY.md](../SECURITY.md)).
+
 There is one exception, for `os.system`, `shell=True` and `child_process.exec`: a program named `sh`, started with
 exactly `-c` and one command line, if that line runs Python or Node and nothing else. Some shells replace themselves
 with that command. On Debian, dash stays and waits, so there the report of its child counts. The check of the

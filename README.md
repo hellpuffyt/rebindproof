@@ -118,7 +118,9 @@ standard library.
 
 - **Python and Node only.** Go, Rust, Java, PHP and programs such as `curl` are not covered. A
   program that starts any process that does not load the injected code ends as inconclusive, even if
-  that process is harmless. It has already run by then.
+  that process is harmless. It has already run by then. The one exception is a Python or Node process
+  without the injected code, such as `python -I`, that replaces itself with a controlled one: that is
+  not noticed (see [SECURITY.md](SECURITY.md)).
 - **Native network modules are not covered.** `uvloop`, `pycurl`, `gevent`, `eventlet`, `aiodns`,
   `pycares` and `curl_cffi` cannot be imported during a run. Other native modules are not detected
   by name.
