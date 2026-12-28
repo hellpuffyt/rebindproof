@@ -194,10 +194,10 @@ def test_same_result_when_the_system_forbids_leaving_loopback():
         '(allow network-outbound (remote ip "localhost:*"))'
     )
     cage = ["sandbox-exec", "-p", profile, sys.executable]
-    # On macOS 26 this profile also refuses the machine's own IPv6 address. macOS 27 allows it.
+    # The tool sends IPv6 traffic to ::ffff:127.0.0.1. This profile allows that on macOS 27, not on 26.
     probe = (
-        "import socket as s; a = s.create_server(('::1', 0), family=s.AF_INET6);"
-        "s.create_connection(a.getsockname()[:2])"
+        "import socket as s; a = s.create_server(('127.0.0.1', 0));"
+        "s.socket(s.AF_INET6).connect(('::ffff:127.0.0.1', a.getsockname()[1]))"
     )
     ipv6 = subprocess.run([*cage, "-c", probe], capture_output=True).returncode == 0
     args = ["--python", "examples.python.naive:fetch", "--json"]
