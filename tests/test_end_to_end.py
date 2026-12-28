@@ -193,11 +193,24 @@ def test_same_result_when_the_system_forbids_leaving_loopback():
         '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))'
         '(allow network-outbound (remote ip "localhost:*"))'
     )
-    args = ["-m", "rebindproof", "--python", "examples.python.naive:fetch", "--json"]
-    caged = subprocess.run(
-        ["sandbox-exec", "-p", profile, sys.executable, *args], capture_output=True, text=True
+    cage = ["sandbox-exec", "-p", profile, sys.executable]
+    # On macOS 26 this profile also refuses the machine's own IPv6 address. macOS 27 allows it.
+    probe = (
+        "import socket as s; a = s.create_server(('::1', 0), family=s.AF_INET6);"
+        "s.create_connection(a.getsockname()[:2])"
     )
-    assert (caged.returncode, caged.stdout) == cli(*args[2:])[:2]
+    ipv6 = subprocess.run([*cage, "-c", probe], capture_output=True).returncode == 0
+    args = ["--python", "examples.python.naive:fetch", "--json"]
+    caged = subprocess.run([*cage, "-m", "rebindproof", *args], capture_output=True, text=True)
+    code, out, _ = cli(*args)
+    assert caged.returncode == code
+
+    def comparable(text):
+        runs = json.loads(text)["cases"]
+        return [r for r in runs if ipv6 or not re.search("v6|mapped", r["id"])]
+
+    assert len(comparable(out)) > 30
+    assert comparable(caged.stdout) == comparable(out)
 
 
 # Unguarded fetchers whose later runs never meet the attack, and work left behind after the call.
